@@ -1,0 +1,279 @@
+source ./UserModel.aloft
+source ./AuthService.aloft
+
+component LoginComponent {
+    statusMessage string = ""
+    emailStatus string = ""
+    passwordStatus string = ""
+    sessionBadge string = "Guest"
+    accountSummary string = "Demo account: demo@aloft.dev / aloft123"
+
+    mount: Container(
+        variant: "page",
+        children: [
+            NavBar(
+                sticky: true,
+                brand: "Aloft",
+                brandHref: "/",
+                badge: Badge(text: "Guest", variant: "soft primary", bind: "sessionBadge"),
+                center: Row(
+                    gap: "sm",
+                    children: [
+                        Link(text: "Home", href: "/", variant: "nav"),
+                        Link(text: "Login Demo", href: "/login", variant: "nav"),
+                        Link(text: "Live Status", href: "/__aloft/status", variant: "nav")
+                    ]
+                ),
+                end: Row(
+                    gap: "md",
+                    children: [
+                        ThemeToggle(variant: "toggle", size: "sm", cookie: "aloft_theme"),
+                        Button(text: "Back Home", href: "/", variant: "soft secondary", size: "sm")
+                    ]
+                )
+            ),
+            Section(
+                variant: "grow",
+                child: Centered(
+                    child: Container(
+                        variant: "narrow",
+                        child: Grid(
+                            columns: "2",
+                            gap: "lg",
+                            children: [
+                                Card(
+                                    badge: "Front-End & Back-End update() + JFlux SQLite",
+                                    badgeVariant: "primary",
+                                    title: "Sign in to Aloft",
+                                    text: "Live input validation runs via void front-end update() + universal LoginValidator; Sign In runs via auto-detected back-end update() querying model User in JFlux 1.2.1 SQLite.",
+                                    children: [
+                                        Alert(
+                                            id: "login-alert",
+                                            variant: "soft info",
+                                            bind: "statusMessage",
+                                            hidden: true
+                                        ),
+                                        Input(
+                                            id: "login-email",
+                                            type: "email",
+                                            label: "Email Address",
+                                            placeholder: "demo@aloft.dev",
+                                            value: "demo@aloft.dev",
+                                            onInput: "validateEmail",
+                                            required: true
+                                        ),
+                                        Text(
+                                            text: "",
+                                            variant: "muted",
+                                            bind: "emailStatus"
+                                        ),
+                                        Input(
+                                            id: "login-password",
+                                            type: "password",
+                                            label: "Password",
+                                            placeholder: "Enter password (min 6 chars)",
+                                            value: "aloft123",
+                                            onInput: "validatePassword",
+                                            required: true
+                                        ),
+                                        Text(
+                                            text: "",
+                                            variant: "muted",
+                                            bind: "passwordStatus"
+                                        ),
+                                        Button(
+                                            id: "login-submit",
+                                            text: "Sign In",
+                                            variant: "primary",
+                                            fullWidth: true,
+                                            onClick: "submitLogin"
+                                        ),
+                                        Text(
+                                            text: "Demo account: demo@aloft.dev / aloft123",
+                                            variant: "muted",
+                                            bind: "accountSummary"
+                                        )
+                                    ]
+                                ),
+                                Card(
+                                    badge: "Back-End update() + Model.create()",
+                                    badgeVariant: "secondary",
+                                    title: "Create a New Account",
+                                    text: "Universal LoginValidator normalizes inputs on the backend before committing a persisted User via Laravel-style User.create() in JFlux SQLite.",
+                                    children: [
+                                        Input(
+                                            id: "reg-name",
+                                            type: "text",
+                                            label: "Full Name",
+                                            placeholder: "Ada Lovelace",
+                                            required: true
+                                        ),
+                                        Input(
+                                            id: "reg-email",
+                                            type: "email",
+                                            label: "Email Address",
+                                            placeholder: "ada@aloft.dev",
+                                            required: true
+                                        ),
+                                        Input(
+                                            id: "reg-password",
+                                            type: "password",
+                                            label: "Password",
+                                            placeholder: "At least 6 characters",
+                                            required: true
+                                        ),
+                                        Button(
+                                            id: "reg-submit",
+                                            text: "Create Account",
+                                            variant: "secondary",
+                                            fullWidth: true,
+                                            onClick: "submitRegister"
+                                        )
+                                    ]
+                                )
+                            ]
+                        )
+                    )
+                )
+            ),
+            Footer(
+                centered: true,
+                text: "Aloft Full-Stack Login Demo — Universal Classes + Void Front/Back-End update() + AuthApi::callable + JFlux 1.2.1",
+                subtext: "Try toggling dark mode (cookie-persisted), typing an invalid email for instant front-end update validation, or signing in with demo@aloft.dev / aloft123."
+            )
+        ]
+    );
+
+    // API endpoint attached to AuthApi via `CallableClassName::callable`
+    AuthApi::callable userSummary(email) {
+        user = findUserByEmail(email)
+        total = countUsers()
+        if (!isset(user)) {
+            return { ok: false, found: false, totalUsers: total }
+        }
+        return { ok: true, found: true, user: user, totalUsers: total }
+    }
+
+    // Front-end void update (auto-detected): validates email with universal LoginValidator
+    // and updates component properties + DOM status directly in the browser.
+    update validateEmail(val) {
+        validator = new LoginValidator()
+        if (empty(val)) {
+            #login-email.className = "input w-full input-error"
+            this.emailStatus = "Email is required."
+            return
+        }
+        if (!validator.isValidEmail(val)) {
+            #login-email.className = "input w-full input-error"
+            this.emailStatus = "Enter a valid email address (e.g. demo@aloft.dev)."
+            return
+        }
+        #login-email.className = "input w-full input-success"
+        this.emailStatus = "Email looks valid."
+    }
+
+    // Front-end void update (auto-detected): validates password with universal LoginValidator
+    update validatePassword(val) {
+        validator = new LoginValidator()
+        if (!validator.isValidPassword(val)) {
+            #login-password.className = "input w-full input-error"
+            this.passwordStatus = "Password must be at least 6 characters."
+            return
+        }
+        #login-password.className = "input w-full input-success"
+        this.passwordStatus = "Password length valid."
+    }
+
+    // Back-end void update (auto-detected): uses universal LoginValidator to normalize input AND
+    // queries JFlux SQLite via findUserByEmail() & countUsers(). Server code runs separately;
+    // component property + DOM status changes are streamed back to update the UI dynamically.
+    update submitLogin() {
+        validator = new LoginValidator()
+        email = validator.normalizeEmail(#login-email.value)
+        password = #login-password.value
+        if (!validator.isValidEmail(email)) {
+            #login-email.className = "input w-full input-error"
+            #login-alert.className = "alert alert-soft alert-warning shadow-sm"
+            this.emailStatus = "Invalid email format."
+            this.statusMessage = "Please enter a valid email address."
+            return
+        }
+        if (!validator.isValidPassword(password)) {
+            #login-password.className = "input w-full input-error"
+            #login-alert.className = "alert alert-soft alert-warning shadow-sm"
+            this.passwordStatus = "Minimum 6 characters required."
+            this.statusMessage = "Password must be at least 6 characters."
+            return
+        }
+        user = findUserByEmail(email)
+        if (!isset(user)) {
+            #login-email.className = "input w-full input-error"
+            #login-alert.className = "alert alert-soft alert-error shadow-sm"
+            this.emailStatus = "Account not found."
+            this.statusMessage = "No account found for " + email
+            return
+        }
+        if (user.password != password) {
+            #login-password.className = "input w-full input-error"
+            #login-alert.className = "alert alert-soft alert-error shadow-sm"
+            this.passwordStatus = "Incorrect password."
+            this.statusMessage = "Incorrect password for " + email
+            return
+        }
+        total = countUsers()
+        #login-email.className = "input w-full input-success"
+        #login-password.className = "input w-full input-success"
+        #login-alert.className = "alert alert-soft alert-success shadow-sm"
+        this.emailStatus = "Authenticated!"
+        this.passwordStatus = ""
+        this.statusMessage = "Welcome back, " + user.name + "! (" + user.role + ")"
+        this.sessionBadge = user.name + " (" + user.role + ")"
+        this.accountSummary = "Signed in as " + user.email + " • Total users in SQLite: " + total
+    }
+
+    // Back-end void update (auto-detected): mutates/normalizes name & email with universal
+    // LoginValidator BEFORE committing to SQLite via Laravel-style User.create().
+    update submitRegister() {
+        validator = new LoginValidator()
+        name = validator.normalizeName(#reg-name.value)
+        email = validator.normalizeEmail(#reg-email.value)
+        password = #reg-password.value
+        if (empty(name)) {
+            #reg-name.className = "input w-full input-error"
+            #login-alert.className = "alert alert-soft alert-warning shadow-sm"
+            this.statusMessage = "Please enter your full name."
+            return
+        }
+        if (!validator.isValidEmail(email)) {
+            #reg-email.className = "input w-full input-error"
+            #login-alert.className = "alert alert-soft alert-warning shadow-sm"
+            this.statusMessage = "Please enter a valid email address."
+            return
+        }
+        if (!validator.isValidPassword(password)) {
+            #reg-password.className = "input w-full input-error"
+            #login-alert.className = "alert alert-soft alert-warning shadow-sm"
+            this.statusMessage = "Password must be at least 6 characters."
+            return
+        }
+        existing = findUserByEmail(email)
+        if (isset(existing)) {
+            #reg-email.className = "input w-full input-error"
+            #login-alert.className = "alert alert-soft alert-error shadow-sm"
+            this.statusMessage = "An account already exists for " + email
+            return
+        }
+        created = User.create({
+            name: name,
+            email: email,
+            password: password,
+            role: "member"
+        })
+        total = countUsers()
+        #login-alert.className = "alert alert-soft alert-success shadow-sm"
+        #login-email.value = email
+        #login-password.value = password
+        this.statusMessage = "Account created for " + created.name + "! You can now sign in."
+        this.accountSummary = "Registered " + created.email + " • Total users in SQLite: " + total
+    }
+}

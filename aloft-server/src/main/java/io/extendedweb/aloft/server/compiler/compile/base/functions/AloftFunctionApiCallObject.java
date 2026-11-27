@@ -1,0 +1,36 @@
+package io.extendedweb.aloft.server.compiler.compile.base.functions;
+
+import io.extendedweb.aloft.lib.html.elements.js.JavaScriptObject;
+import io.extendedweb.aloft.lib.lang.types.base.V;
+import io.extendedweb.aloft.server.compiler.compile.base.AloftServerCode;
+import io.extendedweb.aloft.server.compiler.compile.base.functions.base.AloftMutualFunctionObject;
+import io.extendedweb.aloft.server.compiler.compile.base.functions.base.AloftFunctionObject;
+
+import java.util.ArrayList;
+
+public class AloftFunctionApiCallObject extends AloftMutualFunctionObject {
+
+    public AloftFunctionApiCallObject(Type type, V... args) {
+        super(type, args);
+    }
+
+    @Override
+    public JavaScriptObject js() {
+        return null;
+    }
+
+    @Override
+    public ArrayList<AloftFunctionObject> serverObjects() {
+        return null;
+    }
+
+    @Override
+    public JavaScriptObject getObject() {
+        return null;
+    }
+
+    @Override
+    public AloftServerCode server() {
+        return null;
+    }
+}

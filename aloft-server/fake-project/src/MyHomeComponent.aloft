@@ -1,0 +1,131 @@
+component MyHomeComponent {
+
+    *text string
+
+    mount: Container(
+        variant: "page",
+        children: [
+            NavBar(
+                sticky: true,
+                brand: "Aloft",
+                brandHref: "/",
+                badge: Badge(text: "JDK 25 + DaisyUI 5.8.3", variant: "soft primary"),
+                center: Row(
+                    gap: "sm",
+                    children: [
+                        Link(text: "Architecture", href: "#architecture", variant: "nav"),
+                        Link(text: "Login Demo", href: "/login", variant: "nav"),
+                        Link(text: "Live Status", href: "/__aloft/status", variant: "nav"),
+                        Link(text: "Health", href: "/health", variant: "nav")
+                    ]
+                ),
+                end: Row(
+                    gap: "md",
+                    children: [
+                        ThemeToggle(variant: "toggle", size: "sm", cookie: "aloft_theme"),
+                        Button(text: "Login Demo", href: "/login", variant: "primary", size: "sm")
+                    ]
+                )
+            ),
+            Hero(
+                split: true,
+                lead: Column(
+                    variant: "hero-lead",
+                    children: [
+                        Badge(text: "100% Built-In Elements (Zero CSS Classes in .aloft)", variant: "soft secondary", size: "md"),
+                        Header(
+                            text: "Build Full-Stack Java Apps in One Unified Language",
+                            level: "h1"
+                        ),
+                        Text(
+                            text: "Every element on this page is a framework-agnostic Aloft built-in rendered through StyleModule — styled by DaisyUI 5.8.3 today and swappable to Bootstrap or any CSS framework without touching .aloft source.",
+                            variant: "lead"
+                        ),
+                        Row(
+                            variant: "hero-actions",
+                            children: [
+                                Button(text: "Try Full-Stack Login Demo", href: "/login", variant: "primary", size: "lg"),
+                                Button(text: "Check Server Status", href: "/__aloft/status", variant: "soft secondary", size: "lg")
+                            ]
+                        )
+                    ]
+                ),
+                aside: CodeBlock(
+                    children: [
+                        CodeLine(prefix: "1", text: "theme AloftBrandTheme { primary: '#2563eb' }"),
+                        CodeLine(prefix: "2", text: "component MyHomeComponent {"),
+                        CodeLine(prefix: "3", text: "  mount: Hero(split: true, lead: ..., aside: ...)"),
+                        CodeLine(prefix: "4", text: "}"),
+                        CodeLine(prefix: "5", text: "::page MyHomePage { title: 'Aloft'; child: ... }"),
+                        CodeLine(prefix: "6", text: "::routes default { MyHomePage: / }")
+                    ]
+                )
+            ),
+            Container(
+                variant: "overlap",
+                child: StatGroup(
+                    children: [
+                        Stat(
+                            label: "HTTP Engine",
+                            value: "Jetty 12 + HTTP/2",
+                            description: "JDK 25 Virtual Threads",
+                            variant: "primary"
+                        ),
+                        Stat(
+                            label: "UI Foundation",
+                            value: "DaisyUI 5.8.3",
+                            description: "36 built-in elements via StyleModule",
+                            variant: "secondary"
+                        ),
+                        Stat(
+                            label: "Security & Crypto",
+                            value: "JFlux 1.2.1",
+                            description: "TLS 1.3 + strict URI & CSP policy",
+                            variant: "accent"
+                        )
+                    ]
+                )
+            ),
+            Section(
+                id: "architecture",
+                title: "Framework-Agnostic Built-In Elements",
+                subtitle: "Not a single DaisyUI or Tailwind class appears in fake-project/src/*.aloft — StyleModule owns all styling.",
+                variant: "grow",
+                child: Grid(
+                    columns: "3",
+                    gap: "md",
+                    children: [
+                        Card(
+                            badge: "1. theme",
+                            badgeVariant: "primary",
+                            title: "OKLCH Theme Tokens",
+                            text: "Themes declare palettes, fonts, icons, CSS variables, and element defaults with full extends inheritance."
+                        ),
+                        Card(
+                            badge: "2. element & component",
+                            badgeVariant: "secondary",
+                            title: "Swappable StyleModule",
+                            text: "NavBar, Hero, Card, Badge, Button, Link, Grid, StatGroup, CodeBlock, and Footer all render through StyleModule."
+                        ),
+                        Card(
+                            badge: "3. ::page & ::routes",
+                            badgeVariant: "accent",
+                            title: "Declarative Routing",
+                            text: "Pages wire metadata, themes, layouts, and middleware directly into ::routes default and prefixed API groups."
+                        )
+                    ]
+                )
+            ),
+            Footer(
+                centered: true,
+                text: "Aloft Debug Server — fake-project live preview",
+                subtext: "Built with 100% framework-agnostic Aloft built-in elements on JDK 25 + DaisyUI 5.8.3"
+            )
+        ]
+    );
+
+    update updateText(text) {
+        this.text = text
+    }
+
+}

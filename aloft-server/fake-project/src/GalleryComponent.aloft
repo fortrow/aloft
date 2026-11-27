@@ -1,0 +1,302 @@
+component GalleryComponent {
+
+    mount: Container(
+        variant: "page",
+        children: [
+            TitleBar(
+                title: "Aloft OS Studio",
+                subtitle: "Radix Colors v3 + Windows 11 UX + macOS / iOS Aesthetics"
+            ),
+            NavBar(
+                sticky: true,
+                brand: "Aloft OS UI",
+                brandHref: "/",
+                badge: Badge(text: "v1.0.0 Zero-DaisyUI", variant: "soft primary"),
+                center: Row(
+                    gap: "sm",
+                    children: [
+                        Link(text: "Home", href: "/", variant: "nav"),
+                        Link(text: "OS Gallery", href: "/gallery", variant: "nav"),
+                        Link(text: "Login Demo", href: "/login", variant: "nav")
+                    ]
+                ),
+                end: Row(
+                    gap: "md",
+                    children: [
+                        ThemeToggle(variant: "toggle", size: "sm", cookie: "aloft_theme"),
+                        Avatar(name: "Ada Lovelace")
+                    ]
+                )
+            ),
+            NavigationView(
+                title: "Controls",
+                items: "Overview, Inputs & Forms, Navigation, Overlays, Data Display, Settings",
+                active: "Overview",
+                children: [
+                    BreadcrumbBar(items: "Aloft OS UI, Controls, Overview"),
+                    Header(text: "Aloft OS UI Component Gallery", level: "h2"),
+                    Text(
+                        text: "Use the left NavigationView rail or press Ctrl+K to search and filter across 84 flat single-class Radix + Win11 + macOS/iOS controls.",
+                        variant: "muted"
+                    ),
+                    CommandBar(
+                        children: [
+                            SplitButton(text: "Build All", variant: "primary", items: "Build Desktop, Build Android, Build iOS, Build Docker"),
+                            DropDownButton(text: "Export", items: "Linux .deb, Linux AppImage, Windows .exe, macOS .app"),
+                            Button(text: "Sync Theme", variant: "soft secondary", size: "sm"),
+                            Spacer(),
+                            Kbd(text: "Ctrl+K")
+                        ]
+                    ),
+                    AutoSuggestBox(
+                        placeholder: "Search 84 Aloft OS UI elements (e.g. DatePicker, RichTextArea, Tabs, Table, Toast)...",
+                        suggestions: "DatePicker, TextBox, TextArea, RichTextArea, SegmentedControl, ColorPicker, Slider, Tabs, TeachingTip, Toast, Popover, HoverCard, Table, TreeView, Accordion, Settings",
+                        shortcut: "Ctrl+K"
+                    ),
+                    Column(
+                        id: "nav-inputs-forms",
+                        gap: "lg",
+                        children: [
+                            Grid(
+                                columns: "2",
+                                gap: "lg",
+                                children: [
+                                    Card(
+                                        badge: "Apple + Win11 Inputs",
+                                        badgeVariant: "primary",
+                                        title: "Interactive OS Controls & Radix DatePicker",
+                                        text: "Segmented controls, iOS switches, checkboxes, sliders, steppers, color swatches, and Radix popover calendar date picker.",
+                                        children: [
+                                            SegmentedControl(options: "Desktop, Tablet, Mobile", value: "Desktop"),
+                                            Switch(label: "Enable Mica & Acrylic Vibrancy", checked: true),
+                                            Checkbox(label: "Browser-like Selectable Content Text", checked: true),
+                                            Slider(label: "Surface Blur Intensity", min: 0, max: 100, value: 68),
+                                            Row(
+                                                gap: "md",
+                                                children: [
+                                                    NumberBox(label: "Grid Columns", value: 3, min: 1, max: 6, step: 1),
+                                                    DatePicker(label: "Release Date", value: "2026-11-27")
+                                                ]
+                                            ),
+                                            ColorPicker(label: "Radix Indigo Accent", value: "#3e63dd"),
+                                            Rating(value: 5, max: 5)
+                                        ]
+                                    ),
+                                    Card(
+                                        badge: "Form Inputs & Rich Text",
+                                        badgeVariant: "primary",
+                                        title: "TextBox, TextArea & RichTextArea",
+                                        text: "Spacious OS-padded form controls with Radix Indigo focus rings and live rich-text formatting toolbar.",
+                                        children: [
+                                            TextBox(
+                                                label: "Project Name (TextBox / InputBox)",
+                                                placeholder: "e.g. Aloft OS Studio",
+                                                value: "Aloft OS Studio",
+                                                helpText: "Single-line text input with Radix Indigo focus ring."
+                                            ),
+                                            TextArea(
+                                                label: "Release Notes (TextArea)",
+                                                placeholder: "Write multi-line release notes here...",
+                                                value: "Aloft OS UI v1.0.0 combines Radix Colors v3 with Windows 11 UX and macOS/iOS aesthetics.",
+                                                rows: 3
+                                            ),
+                                            RichTextArea(
+                                                label: "Formatted Document (RichTextArea)",
+                                                placeholder: "Start typing and use Bold, Italic, Code, or List above...",
+                                                value: "Select any text here and click Bold, Italic, Underline, Code, or Bullet List in the toolbar above.",
+                                                helpText: "Interactive rich-text surface with OS toolbar actions."
+                                            )
+                                        ]
+                                    )
+                                ]
+                            )
+                        ]
+                    ),
+                    Column(
+                        id: "nav-navigation",
+                        gap: "lg",
+                        children: [
+                            Card(
+                                badge: "WinUI 3 + Radix Navigation",
+                                badgeVariant: "secondary",
+                                title: "Tabs, Toggles & Pagers",
+                                text: "Switch tabs below to inspect Win11 TeachingTips, Radix Colors v3 tokens, and hardened Rust security details.",
+                                children: [
+                                    Tabs(
+                                        tabs: "Inspector, Tokens, Security",
+                                        active: "Inspector",
+                                        children: [
+                                            Column(
+                                                gap: "md",
+                                                children: [
+                                                    TeachingTip(
+                                                        title: "Adaptive OS Framework",
+                                                        text: "Desktop pairs Windows 11 ergonomics with macOS polish; mobile aligns with iOS aesthetics.",
+                                                        actionText: "Got it",
+                                                        open: true
+                                                    ),
+                                                    DataList(items: "Framework: Aloft OS UI 1.0, Palette: Radix Colors v3 (Slate + Indigo), Native Engine: Rust")
+                                                ]
+                                            ),
+                                            Column(
+                                                gap: "md",
+                                                children: [
+                                                    Row(
+                                                        gap: "sm",
+                                                        wrap: true,
+                                                        children: [
+                                                            Badge(text: "Indigo 9", variant: "solid primary"),
+                                                            Badge(text: "Violet Soft", variant: "soft secondary"),
+                                                            Badge(text: "Green 9", variant: "soft success"),
+                                                            Badge(text: "Amber 9", variant: "soft warning")
+                                                        ]
+                                                    ),
+                                                    Gauge(value: "98%", label: "WCAG Radix Contrast Score"),
+                                                    Text(
+                                                        text: "Official 12-step Radix Slate, Indigo, Violet, Green, Amber, Red, and Cyan scales adapt cleanly across Light & Dark OS themes.",
+                                                        variant: "muted"
+                                                    )
+                                                ]
+                                            ),
+                                            Column(
+                                                gap: "md",
+                                                children: [
+                                                    Accordion(
+                                                        title: "Built-In Security & Hardening",
+                                                        text: "Memory-safe Rust (#![forbid(unsafe_code)]), rustls TLS 1.3, Full RELRO + PIE + NX, and zeroized password buffers.",
+                                                        open: true
+                                                    ),
+                                                    Toast(
+                                                        title: "Hardened Rust Build Ready",
+                                                        text: "6.6 MB Full-LTO binary with RELRO + PIE + NX compiled.",
+                                                        variant: "success",
+                                                        actionText: "Inspect",
+                                                        open: true
+                                                    )
+                                                ]
+                                            )
+                                        ]
+                                    ),
+                                    Row(
+                                        gap: "md",
+                                        wrap: true,
+                                        children: [
+                                            ToggleButton(text: "Pin Sidebar", pressed: true, size: "sm"),
+                                            ToggleButton(text: "Compact Density", pressed: false, size: "sm"),
+                                            PipsPager(count: 5, active: 1)
+                                        ]
+                                    )
+                                ]
+                            )
+                        ]
+                    ),
+                    Column(
+                        id: "nav-overlays",
+                        gap: "lg",
+                        children: [
+                            Card(
+                                badge: "Overlays & Notifications",
+                                badgeVariant: "primary",
+                                title: "TeachingTip, Toast, Popover & HoverCard",
+                                text: "Floating Acrylic panels, contextual tips, hover previews, and dismissible OS notifications.",
+                                children: [
+                                    Row(
+                                        gap: "md",
+                                        wrap: true,
+                                        children: [
+                                            Popover(label: "Open Popover", text: "Radix Acrylic popover anchored over the main canvas without shifting layout."),
+                                            Menu(label: "Quick Actions", items: "Duplicate, Archive, Export JSON, Delete"),
+                                            HoverCard(triggerText: "Hover for Radix Spec", title: "Aloft OS UI v1.0.0", text: "Flat Tailwind-style single-class selectors paired with Radix Colors v3.")
+                                        ]
+                                    ),
+                                    Toast(
+                                        title: "Zero-DaisyUI Build Active",
+                                        text: "All 84 elements render from native Aloft OS UI stylesheets and Rust primitives.",
+                                        variant: "info",
+                                        actionText: "Dismiss",
+                                        open: true
+                                    )
+                                ]
+                            )
+                        ]
+                    ),
+                    Column(
+                        id: "nav-data-display",
+                        gap: "lg",
+                        children: [
+                            Grid(
+                                columns: "2",
+                                gap: "lg",
+                                children: [
+                                    Card(
+                                        badge: "Data Display",
+                                        badgeVariant: "secondary",
+                                        title: "Table & Structured Data",
+                                        text: "Radix Slate headers, zebra striping, and crisp tabular legibility.",
+                                        children: [
+                                            Table(
+                                                headers: "Target, Engine, Artifact",
+                                                rows: [
+                                                    "Web / PWA | Aloft OS UI CSS | Static + AOT Java 25",
+                                                    "Desktop | Rust Taffy + Skia | .exe / .app / .deb",
+                                                    "Mobile | Rust NDK / XCFramework | .so / .xcframework"
+                                                ]
+                                            )
+                                        ]
+                                    ),
+                                    Card(
+                                        badge: "Hierarchy & Expanders",
+                                        badgeVariant: "primary",
+                                        title: "TreeView, Accordion & DataList",
+                                        text: "Hierarchical navigation trees, Win11 expanders, and Radix key-value lists.",
+                                        children: [
+                                            TreeView(items: "aloft-lib / DefaultModule.java, aloft-server / aloft-ui.css, aloft-native-rs / painter.rs"),
+                                            Accordion(
+                                                title: "Why Flat Single-Class Selectors?",
+                                                text: "Zero specificity wars: @layer tokens, base, components, utilities lets any utility override any component cleanly.",
+                                                open: true
+                                            )
+                                        ]
+                                    )
+                                ]
+                            )
+                        ]
+                    ),
+                    Column(
+                        id: "nav-settings",
+                        gap: "lg",
+                        children: [
+                            Card(
+                                badge: "Workspace Settings",
+                                badgeVariant: "secondary",
+                                title: "OS Appearance & Theme Preferences",
+                                text: "Configure Light/Dark mode, accent color, and desktop vibrancy settings.",
+                                children: [
+                                    Form(
+                                        title: "Appearance",
+                                        description: "Applies live across Web and Rust native builds.",
+                                        inset: true,
+                                        children: [
+                                            Row(
+                                                gap: "lg",
+                                                wrap: true,
+                                                children: [
+                                                    ThemeToggle(variant: "toggle", cookie: "aloft_theme"),
+                                                    Switch(label: "Use Radix Slate Dark Surfaces", checked: true),
+                                                    Switch(label: "Enable Spring Animations", checked: true)
+                                                ]
+                                            ),
+                                            ColorPicker(label: "Primary Accent Override", value: "#3e63dd")
+                                        ]
+                                    )
+                                ]
+                            )
+                        ]
+                    ),
+                    Separator(),
+                    TabBar(items: "Home, Gallery, Components, Settings", active: "Gallery")
+                ]
+            )
+        ]
+    )
+}

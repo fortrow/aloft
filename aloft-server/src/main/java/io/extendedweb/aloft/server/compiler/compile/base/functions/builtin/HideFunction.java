@@ -1,0 +1,4 @@
+package io.extendedweb.aloft.server.compiler.compile.base.functions.builtin;
+
+public class HideFunction {
+}

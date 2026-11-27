@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resolve Aloft workspace root (handles symlinks)
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+ALOFT_HOME="$(cd -P "$(dirname "$SOURCE")/.." && pwd)"
+
+CP_FILE="$ALOFT_HOME/aloft-server/target/runtime.cp"
+if [ ! -f "$CP_FILE" ]; then
+  if [ -f "/tmp/aloft-server-cp.txt" ]; then
+    mkdir -p "$(dirname "$CP_FILE")"
+    cp /tmp/aloft-server-cp.txt "$CP_FILE"
+  else
+    mvn -q -f "$ALOFT_HOME/aloft-server/pom.xml" dependency:build-classpath -Dmdep.outputFile="$CP_FILE" >/dev/null 2>&1 || true
+  fi
+fi
+
+DEP_CP=""
+if [ -f "$CP_FILE" ]; then
+  DEP_CP=":$(cat "$CP_FILE")"
+fi
+FULL_CP="$ALOFT_HOME/aloft-server/target/classes:$ALOFT_HOME/aloft-lib/target/classes:$ALOFT_HOME/aloft-bridge/target/classes:$ALOFT_HOME/aloft-cli/target/classes${DEP_CP}"
+
+CMD="${1:-help}"
+case "$CMD" in
+  -h|--help|help)
+    cat <<EOF
+Aloft CLI v1.0.0 — Full-Stack .aloft Compiler, OS UI & Multi-Target Builder
+Usage:
+  aloft version
+  aloft new [--name <AppName>] [--out <dir>]
+  aloft dev [--port 8181] [--config settings.json] [--src <dir>]
+  aloft migrate [--config settings.json] [--src <dir>]
+  aloft build [--config settings.json] [--src <dir>] [--out <dir>] [--targets web,backend,desktop,android,ios,docker] [--package]
+  aloft module <new|list> [--name @scope/pkg] [--type aloft|java|hybrid] [--out <dir>]
+  aloft add <./local-module | ./mod.jar | @extendedweb/websockets>
+  aloft install
+  aloft remove <module-id>
+  aloft check [--src <dir>]
+  aloft debug | serve [args...]
+
+Workspace: $ALOFT_HOME
+EOF
+    exit 0
+    ;;
+  -v|--version|version)
+    echo "Aloft CLI 1.0.0 (Aloft OS UI 1.0.0 · Java $(java -version 2>&1 | head -n 1) · Rust $(rustc --version 2>/dev/null || echo 'not on PATH'))"
+    exit 0
+    ;;
+  build)
+    shift
+    HAS_SRC=0
+    HAS_CFG=0
+    HAS_OUT=0
+    for arg in "$@"; do
+      [ "$arg" = "--src" ] && HAS_SRC=1
+      [ "$arg" = "--config" ] && HAS_CFG=1
+      [ "$arg" = "--out" ] && HAS_OUT=1
+    done
+    EXTRA=()
+    if [ "$HAS_CFG" -eq 0 ] && [ "$HAS_SRC" -eq 0 ]; then
+      if [ -f "./settings.json" ]; then
+        EXTRA+=(--config "./settings.json")
+      elif [ -d "./src" ]; then
+        EXTRA+=(--src "./src")
+      fi
+    fi
+    if [ "$HAS_OUT" -eq 0 ]; then
+      EXTRA+=(--out "./dist")
+    fi
+    exec java -cp "$FULL_CP" io.extendedweb.aloft.server.run.Main build "${EXTRA[@]}" "$@"
+    ;;
+  check)
+    shift
+    SRC_DIR="./src"
+    if [ "${1:-}" = "--src" ] && [ -n "${2:-}" ]; then
+      SRC_DIR="$2"
+    fi
+    echo "Checking Aloft project sources in $SRC_DIR..."
+    exec java -cp "$FULL_CP" io.extendedweb.aloft.server.run.Main build --src "$SRC_DIR" --out "${TMPDIR:-/tmp}/aloft-check-out" --targets web
+    ;;
+  new|dev|migrate|module|add|install|remove|debug|serve|start|stop|status)
+    exec java -cp "$FULL_CP" io.extendedweb.aloft.server.run.Main "$@"
+    ;;
+  *)
+    exec java -cp "$FULL_CP" io.extendedweb.aloft.cli.Main "$@"
+    ;;
+esac

@@ -1,0 +1,8 @@
+source ./MyTheme.aloft
+source ./MyRoutes.aloft
+
+::project MyProject {
+    name: "MyProject"
+    theme: AloftBrandTheme
+    routes: default
+}

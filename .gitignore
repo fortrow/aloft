@@ -1,0 +1,54 @@
+# Build outputs (Maven & Rust)
+**/target/
+target/
+dist/
+build/
+out/
+*.jar
+*.war
+*.ear
+*.class
+*.log
+
+# Generated ANTLR legacy output (Maven generates into target/generated-sources/antlr4)
+aloft-server/gen/
+
+# Node / Docusaurus docs
+**/node_modules/
+**/.docusaurus/
+aloft-docs/build/
+
+# Aloft local runtime / database / package artifacts
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.db
+aloft_modules/
+aloft-cli/my-project/src/.tt
+
+# IDEs & Editors
+**/.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.classpath
+.project
+.settings/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local env / secrets
+.env
+.env.local
+*.pem
+*.key
+*.p12
+*.jks

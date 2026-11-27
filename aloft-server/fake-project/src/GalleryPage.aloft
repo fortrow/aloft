@@ -1,0 +1,10 @@
+source ./MyTheme.aloft
+source ./GalleryComponent.aloft
+
+::page GalleryPage {
+    title: "Aloft OS UI — Component Gallery"
+    favicon: /images/aloft-favicon.png
+    theme: AloftBrandTheme
+    description: "Interactive Aloft OS UI Gallery (Radix 12-Step + Windows 11 UX + macOS/iOS Aesthetics)"
+    child: GalleryComponent()
+}

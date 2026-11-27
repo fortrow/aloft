@@ -1,0 +1,25 @@
+model User {
+    table: "users"
+    primaryKey: "id"
+    timestamps: true
+    softDeletes: true
+    fillable: ["name", "email", "password", "role"]
+    hidden: ["password"]
+
+    id int
+    *::name string
+    *email string
+    (password) string
+    role string = "member"
+}
+
+query findUserByEmail(email) {
+    from: User
+    where: { email: email }
+    first: true
+}
+
+query countUsers {
+    from: User
+    action: "count"
+}

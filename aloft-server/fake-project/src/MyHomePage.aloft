@@ -1,0 +1,10 @@
+source ./MyTheme.aloft
+source ./MyHomeComponent.aloft
+
+::page MyHomePage {
+    title: "Aloft — Full-Stack Java Web Framework"
+    favicon: /images/aloft-favicon.png
+    theme: AloftBrandTheme
+    description: "Live preview of the Aloft fake-project homepage styled with DaisyUI 5.8.3"
+    child: MyHomeComponent(text: "Hello World")
+}

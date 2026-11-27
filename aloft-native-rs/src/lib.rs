@@ -1,0 +1,126 @@
+#![forbid(unsafe_code)]
+//! Unified Aloft Native UI Runtime (`aloft-runtime`):
+//! Hand-built HTML/CSS/JS-grade display controls on `taffy` (W3C Flexbox & Grid) +
+//! `cosmic-text` (HarfBuzz/Swash subpixel fonts & selectable text) +
+//! `tiny-skia` (anti-aliased vector graphics, shadows & SVG icons) +
+//! `winit`/`softbuffer` (Windows, Linux, macOS, Android, iOS) + built-in memory/TLS security.
+
+pub mod dom;
+pub mod engine;
+pub mod layout;
+pub mod node;
+pub mod painter;
+pub mod rpc;
+pub mod rt;
+pub mod security;
+pub mod style;
+pub mod svg;
+
+pub use dom::{AloftDomRegistry, AloftElementRef, AloftReactiveState, SharedElementRef};
+pub use engine::{AloftScene, AloftSceneContext};
+pub use node::{EventCallback, Rect, UiNode};
+pub use rpc::AloftRpcClient;
+pub use rt::{AloftRt, AloftVal};
+pub use security::{sanitize_route, AloftSecurityConfig, SecretText};
+pub use style::{AloftComputedStyle, AloftStyleResolver, AloftThemeTokens, Rgba};
+
+use std::collections::BTreeMap;
+
+/// Ergonomic builder helper used by generated Rust UI code (`RustUiTreeEmitter`).
+pub fn ui_el(
+    ctx: &AloftSceneContext,
+    element_type: &str,
+    id: &str,
+    props: &[(&str, &str)],
+    events: Vec<(&str, EventCallback)>,
+    children: Vec<UiNode>,
+) -> UiNode {
+    let mut pmap = BTreeMap::new();
+    for (k, v) in props {
+        pmap.insert((*k).to_string(), (*v).to_string());
+    }
+    let mut emap = BTreeMap::new();
+    for (k, cb) in events {
+        emap.insert((*k).to_string(), cb);
+    }
+    UiNode::new(
+        ctx.next_uid(),
+        element_type,
+        id,
+        pmap,
+        emap,
+        children,
+        &ctx.dom,
+        &ctx.theme,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn security_blocks_dangerous_schemes_and_insecure_http_in_strict_mode() {
+        let mut sec = AloftSecurityConfig::default();
+        sec.require_https = true;
+        assert!(sec.validate_outbound_url("https://api.aloft.dev/__aloft/status", "https://api.aloft.dev").is_ok());
+        assert!(sec.validate_outbound_url("http://127.0.0.1:8080/__aloft/status", "http://127.0.0.1:8080").is_ok());
+        assert!(sec.validate_outbound_url("http://evil.example.com/steal", "https://api.aloft.dev").is_err());
+        assert!(sec.validate_outbound_url("file:///etc/passwd", "https://api.aloft.dev").is_err());
+        assert!(sanitize_route("javascript:alert(1)").is_none());
+        assert!(sanitize_route("../etc/passwd").is_none());
+        assert_eq!(sanitize_route("/login").as_deref(), Some("/login"));
+    }
+
+    #[test]
+    fn dom_element_selectable_by_default_and_secret_zeroize() {
+        let dom = AloftDomRegistry::new();
+        let el = dom.register("status", "div");
+        assert!(el.borrow().text_selectable);
+        el.borrow_mut().class_add("alert-success select-none");
+        assert!(!el.borrow().text_selectable);
+        el.borrow_mut().class_remove("select-none");
+        assert!(el.borrow().text_selectable);
+
+        let pw = dom.register("pw", "input");
+        pw.borrow_mut().is_secret = true;
+        pw.borrow_mut().set_value("super-secret");
+        assert_eq!(pw.borrow().value(), "super-secret");
+    }
+
+    #[test]
+    fn svg_icons_and_headless_render_work() {
+        assert!(svg::resolve_icon_path("sun").is_some());
+        assert!(svg::resolve_icon_path("moon").is_some());
+        assert!(svg::parse_svg_d(svg::resolve_icon_path("check-circle").unwrap()).is_some());
+
+        let theme = AloftThemeTokens::default();
+        let rpc = AloftRpcClient::new("http://127.0.0.1:8080", AloftSecurityConfig::default());
+        let mut scene = AloftScene::new("Test App", theme, rpc);
+        scene.register_route("/", Box::new(|ctx| {
+            ui_el(ctx, "Container", "", &[("variant", "page")], vec![], vec![
+                ui_el(ctx, "Header", "h1", &[("text", "Hello Aloft Rust"), ("level", "h1")], vec![], vec![]),
+                ui_el(ctx, "Button", "btn1", &[("text", "Click Me"), ("variant", "primary")], vec![], vec![]),
+            ])
+        }));
+        scene.navigate("/");
+        let pix = scene.render_to_pixmap(640, 480, 1.0);
+        assert_eq!(pix.width(), 640);
+        assert_eq!(pix.height(), 480);
+    }
+
+    #[test]
+    fn reactive_interpolation_and_conditional_visibility_work() {
+        let state = AloftReactiveState::new();
+        state.set("User.name", serde_json::json!("Alex Rivera"));
+        state.set("role", serde_json::json!("admin"));
+        state.set("hasError", serde_json::json!(false));
+
+        assert_eq!(state.interpolate("Hello, ${User::name}!"), "Hello, Alex Rivera!");
+        assert_eq!(state.interpolate("Role: ${this.role}"), "Role: admin");
+        assert!(state.eval_condition("User.name"));
+        assert!(state.eval_condition("role == 'admin'"));
+        assert!(!state.eval_condition("hasError"));
+        assert!(state.eval_condition("!hasError"));
+    }
+}

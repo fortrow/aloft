@@ -1,0 +1,9 @@
+source ./MyHomePage.aloft
+source ./LoginPage.aloft
+source ./GalleryPage.aloft
+
+::routes default {
+    MyHomePage: /
+    LoginPage: /login
+    GalleryPage: /gallery
+}

@@ -1,0 +1,3 @@
+routes home through normal {
+    index: /
+}

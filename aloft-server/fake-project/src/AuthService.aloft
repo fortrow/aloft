@@ -1,0 +1,31 @@
+// Universal class — no server/client/universal modifier needed!
+// Used BOTH on the frontend (live input validation in browser via /__aloft/classes.js)
+// AND on the backend (normalizing/mutating email & name before committing to SQLite).
+class LoginValidator {
+    string normalizeEmail(email string) {
+        if (!isset(email)) {
+            return ""
+        }
+        return email.trim().toLowerCase()
+    }
+
+    string normalizeName(name string) {
+        if (!isset(name)) {
+            return ""
+        }
+        return name.trim()
+    }
+
+    bool isValidEmail(email string) {
+        cleaned = this.normalizeEmail(email)
+        return isset(cleaned) && cleaned.includes("@") && cleaned.includes(".")
+    }
+
+    bool isValidPassword(password string) {
+        return isset(password) && password.length >= 6
+    }
+}
+
+// Callable endpoint class — component & page methods attach via `AuthApi::callable`
+::callable AuthApi {
+}

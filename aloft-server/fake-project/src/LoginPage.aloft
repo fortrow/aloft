@@ -1,0 +1,9 @@
+source ./MyTheme.aloft
+source ./LoginComponent.aloft
+
+::page LoginPage {
+    title: "Aloft — Full-Stack Login Demo"
+    theme: AloftBrandTheme
+    description: "End-to-end demo of Aloft themes, dark mode, universal classes, AuthApi::callable, update(), Laravel-inspired models, and JFlux 1.2.1 queries."
+    child: LoginComponent()
+}

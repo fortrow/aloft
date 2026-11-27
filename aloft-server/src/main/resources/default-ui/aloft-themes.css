@@ -1,0 +1,222 @@
+/*! Aloft OS UI Themes v1.0.0 — Official Radix Colors v3 12-Step Scales (Slate, Indigo, Violet, Green, Amber, Red, Cyan) */
+@layer tokens {
+  :root,
+  [data-theme="light"] {
+    color-scheme: light;
+
+    /* Clean OS Font Families */
+    --al-font-display: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+    --al-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+    --al-font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', 'Cascadia Code', Menlo, Consolas, monospace;
+
+    /* Spring & OS motion curves */
+    --al-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+    --al-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --al-dur-fast: 140ms;
+    --al-dur-med: 220ms;
+
+    /* Radii (Apple squircle scale) */
+    --al-radius-1: 4px;
+    --al-radius-2: 7px;
+    --al-radius-3: 10px;
+    --al-radius-4: 14px;
+    --al-radius-5: 18px;
+    --al-radius-full: 9999px;
+
+    /* Radix Slate — Light (1..12 + Alpha) */
+    --al-gray-1: #fcfcfd;
+    --al-gray-2: #f9f9fb;
+    --al-gray-3: #f0f0f3;
+    --al-gray-4: #e8e8ec;
+    --al-gray-5: #e0e1e6;
+    --al-gray-6: #d9d9e0;
+    --al-gray-7: #cdced6;
+    --al-gray-8: #b9bbc6;
+    --al-gray-9: #8b8d98;
+    --al-gray-10: #80838d;
+    --al-gray-11: #60646c;
+    --al-gray-12: #1c2024;
+    --al-gray-a2: #00005506;
+    --al-gray-a3: #0000330f;
+    --al-gray-a4: #00002d17;
+    --al-gray-a5: #0009321f;
+    --al-gray-a6: #00002f26;
+    --al-gray-a7: #00062e32;
+    --al-gray-a8: #00083046;
+
+    /* Radix Indigo (Default Accent) — Light (1..12 + Alpha) */
+    --al-accent-1: #fdfdfe;
+    --al-accent-2: #f7f9ff;
+    --al-accent-3: #edf2fe;
+    --al-accent-4: #e1e9ff;
+    --al-accent-5: #d2deff;
+    --al-accent-6: #c1d0ff;
+    --al-accent-7: #abbdf9;
+    --al-accent-8: #8da4ef;
+    --al-accent-9: #3e63dd;
+    --al-accent-10: #3358d4;
+    --al-accent-11: #3a5bc7;
+    --al-accent-12: #1f2d5c;
+    --al-accent-contrast: #ffffff;
+    --al-accent-a3: #0044ff12;
+    --al-accent-a4: #0044ff1e;
+    --al-accent-a5: #0044ff2d;
+    --al-accent-a6: #003eff3e;
+    --al-accent-a8: #0034dc72;
+
+    /* Radix Violet (Secondary) — Light */
+    --al-secondary-3: #f4f0fe;
+    --al-secondary-4: #ebe4ff;
+    --al-secondary-6: #d4cafe;
+    --al-secondary-9: #6e56cf;
+    --al-secondary-10: #654dc4;
+    --al-secondary-11: #6550b9;
+    --al-secondary-contrast: #ffffff;
+
+    /* Radix Green (Success) — Light */
+    --al-success-3: #e6f6eb;
+    --al-success-6: #adddc0;
+    --al-success-9: #30a46c;
+    --al-success-10: #2b9a66;
+    --al-success-11: #218358;
+    --al-success-contrast: #ffffff;
+
+    /* Radix Amber (Warning) — Light */
+    --al-warning-3: #fff7c2;
+    --al-warning-6: #f3d673;
+    --al-warning-9: #ffc53d;
+    --al-warning-10: #ffba18;
+    --al-warning-11: #ab6400;
+    --al-warning-contrast: #21201c;
+
+    /* Radix Red (Error) — Light */
+    --al-error-3: #feebec;
+    --al-error-6: #fdbdbe;
+    --al-error-9: #e5484d;
+    --al-error-10: #dc3e42;
+    --al-error-11: #ce2c31;
+    --al-error-contrast: #ffffff;
+
+    /* Radix Cyan (Info) — Light */
+    --al-info-3: #def7f9;
+    --al-info-6: #9ddde7;
+    --al-info-9: #00a2c7;
+    --al-info-10: #0797b9;
+    --al-info-11: #107d98;
+    --al-info-contrast: #ffffff;
+
+    /* OS Surfaces & Materials (Win11 Mica + macOS/iOS Acrylic Vibrancy) */
+    --al-surface: #ffffff;
+    --al-surface-subtle: var(--al-gray-2);
+    --al-mica-bg: linear-gradient(180deg, #f7f9ff 0%, #f9f9fb 100%);
+    --al-acrylic-bg: rgba(252, 252, 253, 0.84);
+    --al-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.88);
+    --al-shadow-1: 0 1px 2px rgba(0, 8, 48, 0.06);
+    --al-shadow-2: 0 2px 6px rgba(0, 8, 48, 0.06), 0 1px 2px rgba(0, 8, 48, 0.04);
+    --al-shadow-3: 0 10px 26px rgba(0, 8, 48, 0.09), 0 2px 6px rgba(0, 8, 48, 0.04);
+    --al-shadow-4: 0 20px 48px rgba(0, 8, 48, 0.14), 0 4px 12px rgba(0, 8, 48, 0.06);
+    --al-code-bg: #18191b;
+    --al-code-fg: #edeef0;
+    --al-code-border: #2e3135;
+  }
+
+  [data-theme="dark"] {
+    color-scheme: dark;
+
+    /* Radix Slate — Dark (1..12 + Alpha) */
+    --al-gray-1: #111113;
+    --al-gray-2: #18191b;
+    --al-gray-3: #212225;
+    --al-gray-4: #272a2d;
+    --al-gray-5: #2e3135;
+    --al-gray-6: #363a3f;
+    --al-gray-7: #43484e;
+    --al-gray-8: #5a6169;
+    --al-gray-9: #696e77;
+    --al-gray-10: #777b84;
+    --al-gray-11: #b0b4ba;
+    --al-gray-12: #edeef0;
+    --al-gray-a2: #d8f4f609;
+    --al-gray-a3: #ddeaf814;
+    --al-gray-a4: #d3edf81d;
+    --al-gray-a5: #d9edfe25;
+    --al-gray-a6: #d6ebfd30;
+    --al-gray-a7: #d9edff40;
+    --al-gray-a8: #d9edff5d;
+
+    /* Radix Indigo — Dark (1..12 + Alpha) */
+    --al-accent-1: #11131f;
+    --al-accent-2: #141726;
+    --al-accent-3: #182449;
+    --al-accent-4: #1d2e62;
+    --al-accent-5: #253974;
+    --al-accent-6: #304384;
+    --al-accent-7: #3a4f97;
+    --al-accent-8: #435db1;
+    --al-accent-9: #3e63dd;
+    --al-accent-10: #5472e4;
+    --al-accent-11: #9eb1ff;
+    --al-accent-12: #d6e1ff;
+    --al-accent-contrast: #ffffff;
+    --al-accent-a3: #2557ff38;
+    --al-accent-a4: #2d62ff52;
+    --al-accent-a5: #3f6dff67;
+    --al-accent-a6: #4f79ff77;
+    --al-accent-a8: #5b82ffab;
+
+    /* Radix Violet (Secondary) — Dark */
+    --al-secondary-3: #291f43;
+    --al-secondary-4: #33255b;
+    --al-secondary-6: #473876;
+    --al-secondary-9: #6e56cf;
+    --al-secondary-10: #7d66d9;
+    --al-secondary-11: #baa7ff;
+    --al-secondary-contrast: #ffffff;
+
+    /* Radix Green (Success) — Dark */
+    --al-success-3: #132d21;
+    --al-success-6: #20573e;
+    --al-success-9: #30a46c;
+    --al-success-10: #33b074;
+    --al-success-11: #3dd68c;
+    --al-success-contrast: #ffffff;
+
+    /* Radix Amber (Warning) — Dark */
+    --al-warning-3: #302008;
+    --al-warning-6: #5c3d05;
+    --al-warning-9: #ffc53d;
+    --al-warning-10: #ffd60a;
+    --al-warning-11: #ffca16;
+    --al-warning-contrast: #21201c;
+
+    /* Radix Red (Error) — Dark */
+    --al-error-3: #3b1219;
+    --al-error-6: #72232d;
+    --al-error-9: #e5484d;
+    --al-error-10: #ec5d5e;
+    --al-error-11: #ff9592;
+    --al-error-contrast: #ffffff;
+
+    /* Radix Cyan (Info) — Dark */
+    --al-info-3: #082c36;
+    --al-info-6: #045468;
+    --al-info-9: #00a2c7;
+    --al-info-10: #23afd0;
+    --al-info-11: #4ccce6;
+    --al-info-contrast: #ffffff;
+
+    /* OS Surfaces & Materials — Dark */
+    --al-surface: #18191b;
+    --al-surface-subtle: #111113;
+    --al-mica-bg: linear-gradient(180deg, #141726 0%, #111113 100%);
+    --al-acrylic-bg: rgba(24, 25, 27, 0.84);
+    --al-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --al-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.32);
+    --al-shadow-2: 0 3px 10px rgba(0, 0, 0, 0.38);
+    --al-shadow-3: 0 12px 30px rgba(0, 0, 0, 0.48);
+    --al-shadow-4: 0 24px 56px rgba(0, 0, 0, 0.62);
+    --al-code-bg: #111113;
+    --al-code-fg: #edeef0;
+    --al-code-border: #2e3135;
+  }
+}

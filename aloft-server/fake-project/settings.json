@@ -1,0 +1,101 @@
+{
+  "project": {
+    "name": "AloftDemo",
+    "package": "com.inteliense.aloft_demo",
+    "project-file": "src/MyProject.aloft",
+    "author": "Aloft",
+    "description": "Full-stack multi-target Aloft demo application (Web, Mobile-Web, Java HTTP/HTTPS Backend, Docker, Desktop Windows/Linux/macOS, Android Java, iOS SwiftUI).",
+    "key": "4d671a682bb27eb65ce36cd0649853077520f2e3dfac29bd58e68de3a251b8af",
+    "version": "1.0.0",
+    "build-type": "production",
+    "aloft-version": "1.0.0"
+  },
+  "databases": [
+    {
+      "connection": {
+        "name": "default",
+        "type": "sqlite",
+        "path": "aloft-demo.sqlite"
+      }
+    }
+  ],
+  "build": {
+    "outDir": "dist",
+    "styleFramework": "aloft-ui",
+    "selectableText": true,
+    "targets": {
+      "backend": {
+        "enabled": true,
+        "mode": "mobile-web",
+        "httpPort": 8080,
+        "httpsPort": 8443,
+        "https": false,
+        "autoSelfSignedTls": true,
+        "exportable": true
+      },
+      "web": {
+        "enabled": true,
+        "mobileWeb": true,
+        "pwa": true,
+        "shortName": "AloftDemo",
+        "themeColor": "#2563eb"
+      },
+      "docker": {
+        "enabled": true,
+        "buildImage": "maven:3.9.9-eclipse-temurin-25",
+        "baseImage": "eclipse-temurin:25-jre-alpine",
+        "compose": true,
+        "imageName": "aloft-demo"
+      },
+      "desktop": {
+        "enabled": true,
+        "platforms": ["windows", "linux", "macos"],
+        "windowsFormat": "exe",
+        "linuxFormats": ["appimage", "deb", "rpm"],
+        "macosToolkit": "swiftui",
+        "backendMode": "embedded",
+        "apiBaseUrl": "http://127.0.0.1:8080",
+        "windowWidth": 1200,
+        "windowHeight": 800,
+        "exportBackend": true
+      },
+      "android": {
+        "enabled": true,
+        "applicationId": "com.inteliense.aloft_demo",
+        "minSdk": 26,
+        "targetSdk": 35,
+        "compileSdk": 35,
+        "apiBaseUrl": "http://10.0.2.2:8080"
+      },
+      "ios": {
+        "enabled": true,
+        "bundleId": "com.inteliense.aloft_demo",
+        "deploymentTarget": "16.0",
+        "macosDeploymentTarget": "13.0",
+        "apiBaseUrl": "http://127.0.0.1:8080"
+      }
+    }
+  },
+  "server": {
+    "debug": {
+      "https": false,
+      "enable-hot-reload": true,
+      "ports": { "http": 8181, "https": 8182, "hot-reload": 3030 },
+      "bind-all": false
+    },
+    "public": {
+      "public-domain": "localhost",
+      "https": false,
+      "ports": { "http": 8080, "https": 8443 }
+    },
+    "endpoints": {
+      "api": "/ajax",
+      "public": "/api",
+      "state": "/state",
+      "javascript": "/js",
+      "stylesheets": "/css",
+      "images": "/image",
+      "files": "/attachments"
+    }
+  }
+}

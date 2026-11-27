@@ -1,0 +1,25 @@
+theme AloftBrandTheme {
+    primary: "#3e63dd"
+    secondary: "#6e56cf"
+    red: "#e5484d"
+    green: "#30a46c"
+    blue: "#0090ff"
+    font: "'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable', system-ui, sans-serif"
+    icons: default
+    style: default
+    defaultMode: "light"
+    cookieName: "aloft_theme"
+    dark: {
+        primary: "#3e63dd",
+        secondary: "#6e56cf",
+        accent: "#9eb1ff",
+        background: "#111113",
+        surface: "#18191b",
+        border: "#363a3f",
+        text: "#edeef0"
+    }
+    vars: {
+        "radius-box": "0.875rem",
+        "radius-btn": "0.625rem"
+    }
+}

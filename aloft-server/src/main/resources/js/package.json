@@ -1,0 +1,23 @@
+{
+  "name": "io.extendedweb.aloft.server.js",
+  "version": "1.0.0",
+  "description": "io.extendedweb.aloft.server.js",
+  "main": "main.js",
+  "scripts": {
+    "test": "node main.js",
+    "build" : "node builder.js",
+    "bundle": "esbuild main.js --bundle --minify --outfile=aloft.bundle.js",
+    "target-bundle": "esbuild main.js --bundle --minify --outfile=aloft.bundle.js --target=chrome58,firefox57,safari11,edge16"
+  },
+  "author": "Ryan Fitzgerald",
+  "license": "ISC",
+  "dependencies": {
+    "axios": "^1.5.0",
+    "crypto-js": "^4.2.0",
+    "js-cookie": "^3.0.5",
+    "buffer": "^6.0.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.19.9"
+  }
+}

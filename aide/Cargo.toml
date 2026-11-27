@@ -1,0 +1,31 @@
+[package]
+name = "aide"
+version = "1.0.0"
+edition = "2021"
+description = "A.IDE — Cross-platform Rust IDE for Aloft & Java native plugins/modules with JetBrains Fleet theme, LSP/autocomplete, full interactive PTY terminal, live diagnostics, AI Assistant, and built-in Web/Mobile/Device simulator."
+license = "MIT"
+
+[[bin]]
+name = "aide"
+path = "src/main.rs"
+
+[dependencies]
+aloft-runtime = { path = "../aloft-native-rs" }
+cosmic-text = "0.12"
+tiny-skia = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+png = "0.17"
+winit = "0.30"
+softbuffer = "0.4"
+arboard = "3.4"
+portable-pty = "0.8"
+vte = "0.13"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+overflow-checks = true
