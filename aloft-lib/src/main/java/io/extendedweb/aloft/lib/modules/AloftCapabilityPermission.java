@@ -63,6 +63,24 @@ public final class AloftCapabilityPermission {
                 .build();
     }
 
+    public static AloftCapabilityPermission biometrics(String rationale) {
+        return builder("biometrics")
+                .rationale(rationale)
+                .android("android.permission.USE_BIOMETRIC")
+                .ios("NSFaceIDUsageDescription")
+                .web("publickey-credentials-get")
+                .build();
+    }
+
+    public static AloftCapabilityPermission notifications(String rationale) {
+        return builder("notifications")
+                .rationale(rationale)
+                .android("android.permission.POST_NOTIFICATIONS")
+                .ios("NSUserNotificationsUsageDescription")
+                .web("notifications")
+                .build();
+    }
+
     public static final class Builder {
         private final String id;
         private String rationale = "";

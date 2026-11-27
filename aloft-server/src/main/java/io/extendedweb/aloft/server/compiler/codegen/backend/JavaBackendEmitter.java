@@ -761,7 +761,17 @@ public final class JavaBackendEmitter implements AloftTargetEmitter {
         sb.append("        }\n");
         sb.append("        rpc.attachSessionManager(sessions);\n");
         sb.append("        router.get(\"/health\", (req, res) -> res.json(\"{\\\"status\\\":\\\"ok\\\",\\\"app\\\":\\\"\" + APP_NAME + \"\\\",\\\"mode\\\":\\\"\" + BACKEND_MODE + \"\\\"}\"));\n");
-        sb.append("        router.get(\"/__aloft/status\", (req, res) -> res.json(\"{\\\"status\\\":\\\"ok\\\",\\\"aot\\\":true,\\\"app\\\":\\\"\" + APP_NAME + \"\\\",\\\"version\\\":\\\"\" + APP_VERSION + \"\\\",\\\"mode\\\":\\\"\" + BACKEND_MODE + \"\\\",\\\"mobileWeb\\\":\" + MOBILE_WEB + \"}\"));\n\n");
+        sb.append("        router.get(\"/__aloft/status\", (req, res) -> res.json(\"{\\\"status\\\":\\\"ok\\\",\\\"aot\\\":true,\\\"app\\\":\\\"\" + APP_NAME + \"\\\",\\\"version\\\":\\\"\" + APP_VERSION + \"\\\",\\\"mode\\\":\\\"\" + BACKEND_MODE + \"\\\",\\\"mobileWeb\\\":\" + MOBILE_WEB + \"}\"));\n");
+        sb.append("        router.get(\"/__aloft/capabilities\", (req, res) -> res.json(AloftJson.stringify(Map.of(\"ok\", true, \"capabilities\", modules.describeCapabilities()))));\n");
+        sb.append("        for (var rr : modules.getModuleRoutes()) {\n");
+        sb.append("            router.route(rr.route().getMethod(), rr.route().getPath(), (req, res) -> {\n");
+        sb.append("                try {\n");
+        sb.append("                    var mReq = new io.extendedweb.aloft.lib.modules.AloftModuleRoute.RouteRequest(req.method(), req.path(), Map.of(), req.queryParams(), req.bodyBytes(), null, null);\n");
+        sb.append("                    var mRes = rr.route().getHandler().handle(mReq, rr.context());\n");
+        sb.append("                    if (mRes != null) res.status(mRes.status()).bytes(mRes.body(), mRes.contentType());\n");
+        sb.append("                } catch (Exception e) { res.status(500).json(\"{\\\"ok\\\":false}\"); }\n");
+        sb.append("            });\n");
+        sb.append("        }\n\n");
 
         // RPC endpoints (session-scoped)
         sb.append("        router.post(\"/__aloft/call/:target/:fn\", (req, res) -> {\n");

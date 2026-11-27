@@ -19,9 +19,13 @@ public class AloftModuleRegistry {
     private final List<AloftClientAsset> clientAssets = new ArrayList<>();
     private final Map<String, AloftTransport> transportsByProtocol = new LinkedHashMap<>();
     private final Map<String, AloftPlatformBridge> bridgesByCapability = new LinkedHashMap<>();
+    private final Map<String, AloftModuleContext> bridgeContexts = new LinkedHashMap<>();
+    private final List<RegisteredRoute> moduleRoutes = new ArrayList<>();
     private final List<AloftSourceBundle> aloftSources = new ArrayList<>();
     private final Map<Class<?>, Object> sharedServices = new ConcurrentHashMap<>();
     private StyleModule customStyleModule;
+
+    public record RegisteredRoute(AloftModuleRoute route, AloftModuleContext context, String moduleId) {}
 
     public synchronized void register(AloftModule module,
                                       AloftModuleMetadata metadata,
@@ -73,10 +77,19 @@ public class AloftModuleRegistry {
         for (AloftPlatformBridge bridge : safeList(module.getPlatformBridges())) {
             if (bridge == null || bridge.getCapabilityId() == null) continue;
             bridgesByCapability.put(bridge.getCapabilityId(), bridge);
+            bridgeContexts.put(bridge.getCapabilityId(), context);
             AloftClientAsset webAsset = bridge.getWebBridgeAsset(context);
             if (webAsset != null) clientAssets.add(webAsset);
             AloftModuleClass companionClass = bridge.getAloftClass();
-            if (companionClass != null) registerClass(companionClass);
+            if (companionClass != null) {
+                registerClass(companionClass);
+            } else if (!bridge.getActions().isEmpty()) {
+                registerClass(bridge.createDynamicAloftClass(context));
+            }
+        }
+
+        for (AloftModuleRoute route : safeList(module.getRoutes(context))) {
+            if (route != null) moduleRoutes.add(new RegisteredRoute(route, context, id));
         }
 
         StyleModule style = module.getStyleModule();
@@ -139,6 +152,15 @@ public class AloftModuleRegistry {
     public Collection<AloftTransport> getTransports() { return Collections.unmodifiableCollection(transportsByProtocol.values()); }
     public Optional<AloftPlatformBridge> findPlatformBridge(String capabilityId) { return Optional.ofNullable(bridgesByCapability.get(capabilityId)); }
     public Collection<AloftPlatformBridge> getPlatformBridges() { return Collections.unmodifiableCollection(bridgesByCapability.values()); }
+    public AloftModuleContext getBridgeContext(String capabilityId) { return bridgeContexts.get(capabilityId); }
+    public List<RegisteredRoute> getModuleRoutes() { return Collections.unmodifiableList(moduleRoutes); }
+    public List<Map<String, Object>> describeCapabilities() {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (AloftPlatformBridge b : bridgesByCapability.values()) {
+            out.add(b.describe());
+        }
+        return Collections.unmodifiableList(out);
+    }
     public List<AloftSourceBundle> getAllAloftSources() { return Collections.unmodifiableList(aloftSources); }
     public Optional<StyleModule> getCustomStyleModule() { return Optional.ofNullable(customStyleModule); }
 

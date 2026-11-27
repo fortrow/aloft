@@ -5,6 +5,7 @@
 //! `tiny-skia` (anti-aliased vector graphics, shadows & SVG icons) +
 //! `winit`/`softbuffer` (Windows, Linux, macOS, Android, iOS) + built-in memory/TLS security.
 
+pub mod capabilities;
 pub mod dom;
 pub mod engine;
 pub mod layout;
@@ -16,6 +17,7 @@ pub mod security;
 pub mod style;
 pub mod svg;
 
+pub use capabilities::{AloftCapabilityRegistry, CapabilityEventListener, CapabilityHandler};
 pub use dom::{AloftDomRegistry, AloftElementRef, AloftReactiveState, SharedElementRef};
 pub use engine::{AloftScene, AloftSceneContext};
 pub use node::{EventCallback, Rect, UiNode};
@@ -122,5 +124,36 @@ mod tests {
         assert!(state.eval_condition("role == 'admin'"));
         assert!(!state.eval_condition("hasError"));
         assert!(state.eval_condition("!hasError"));
+    }
+
+    #[test]
+    fn dynamic_capabilities_deep_links_and_custom_registration_work() {
+        let caps = AloftCapabilityRegistry::with_builtins();
+        assert!(caps.has("camera"));
+        assert!(caps.has("bluetooth"));
+        assert!(caps.has("applinks"));
+        assert!(caps.has("clipboard"));
+
+        // Clipboard round-trip
+        caps.invoke("clipboard", "writeText", serde_json::json!({"text": "aloft-rocks"})).unwrap();
+        let read = caps.invoke("clipboard", "readText", serde_json::json!({})).unwrap();
+        assert_eq!(read["text"], "aloft-rocks");
+
+        // Deep link parsing + event listener + route extraction
+        let received = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+        let rec_clone = received.clone();
+        caps.on("applinks", "deepLink", std::rc::Rc::new(move |_ev, payload| {
+            *rec_clone.borrow_mut() = payload["route"].as_str().unwrap_or("").to_string();
+        }));
+        let route = caps.handle_incoming_deep_link("https://app.extendedweb.io/invite/abc?ref=ws");
+        assert_eq!(route.as_deref(), Some("/invite/abc"));
+        assert_eq!(*received.borrow(), "/invite/abc");
+
+        // Dynamic custom module capability override
+        caps.register("nfc", "NFC reader", true, std::rc::Rc::new(|action, _| {
+            Ok(serde_json::json!({"action": action, "tag": "04:AA:BB"}))
+        }));
+        let nfc_res = caps.invoke("nfc", "readTag", serde_json::json!({})).unwrap();
+        assert_eq!(nfc_res["tag"], "04:AA:BB");
     }
 }

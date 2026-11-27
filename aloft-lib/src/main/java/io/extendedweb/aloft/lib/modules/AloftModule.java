@@ -88,9 +88,17 @@ public abstract class AloftModule {
     }
 
     /**
-     * Platform / hardware integrations (Bluetooth, Camera, Biometrics, NFC, Geolocation, Filesystem, etc.).
+     * Platform / hardware integrations (Bluetooth, Camera, App Links, Biometrics, NFC, Geolocation, Filesystem, etc.).
      */
     public List<AloftPlatformBridge> getPlatformBridges() {
+        return Collections.emptyList();
+    }
+
+    /**
+     * Optional dynamic HTTP endpoints contributed by this module (for example
+     * {@code /.well-known/apple-app-site-association} and {@code /.well-known/assetlinks.json} for App Links).
+     */
+    public List<AloftModuleRoute> getRoutes(AloftModuleContext context) {
         return Collections.emptyList();
     }
 

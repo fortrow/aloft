@@ -2,6 +2,7 @@ package io.extendedweb.aloft.server.compiler.codegen.rust;
 
 import io.extendedweb.aloft.lib.application.config.BuildConfig;
 import io.extendedweb.aloft.lib.http.supporting.Route;
+import io.extendedweb.aloft.lib.modules.*;
 import io.extendedweb.aloft.server.compiler.codegen.AloftTargetEmitter;
 import io.extendedweb.aloft.server.compiler.compile.base.objects.ClassAloftObject;
 import io.extendedweb.aloft.server.compiler.ir.AloftAppIR;
@@ -11,9 +12,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Unified Rust cross-compilation target emitter for ALL native platforms:
@@ -77,7 +81,38 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
         }
         written.add(write(uiDir.resolve("mod.rs"), uiMod.toString()));
 
-        // 4. Shared lib.rs (Desktop + Android + iOS) & Desktop main.rs (window + headless preview)
+        // 3b. Dynamic Cross-Platform Capabilities (Rust modules from AloftPlatformBridge::getRustSpec)
+        Path capsDir = outDir.resolve("src/capabilities");
+        Files.createDirectories(capsDir);
+        List<String> rustCapMods = new ArrayList<>();
+        List<AloftTargetSpecs.RustSpec.CrateDep> extraCrates = new ArrayList<>();
+        AloftModuleRegistry modReg = ir.getModuleRegistry();
+        if (modReg != null) {
+            for (AloftPlatformBridge bridge : modReg.getPlatformBridges()) {
+                AloftTargetSpecs.RustSpec rSpec = bridge.getRustSpec(modReg.getBridgeContext(bridge.getCapabilityId()));
+                if (rSpec == null) continue;
+                extraCrates.addAll(rSpec.getCrateDependencies());
+                if (rSpec.getRustSource() != null && !rSpec.getRustSource().isBlank()) {
+                    String modName = RustUiTreeEmitter.snake(rSpec.getModuleName());
+                    written.add(write(capsDir.resolve(modName + ".rs"), rSpec.getRustSource()));
+                    rustCapMods.add(modName);
+                }
+            }
+        }
+        StringBuilder capsMod = new StringBuilder("#![forbid(unsafe_code)]\n#![allow(dead_code, unused_imports)]\n\n");
+        capsMod.append("use aloft_runtime::AloftCapabilityRegistry;\n\n");
+        for (String m : rustCapMods) capsMod.append("pub mod ").append(m).append(";\n");
+        capsMod.append("\npub fn register_all(registry: &AloftCapabilityRegistry) {\n");
+        for (String m : rustCapMods) capsMod.append("    ").append(m).append("::register(registry);\n");
+        capsMod.append("}\n");
+        written.add(write(capsDir.resolve("mod.rs"), capsMod.toString()));
+
+        // Re-emit Cargo.toml if modules added extra Rust crate dependencies
+        if (!extraCrates.isEmpty()) {
+            written.set(0, write(outDir.resolve("Cargo.toml"), buildCargoToml(ir, crateName, runtimePath, extraCrates)));
+        }
+
+        // 4. Shared lib.rs (Desktop + Android + iOS) & Desktop main.rs (window + headless preview + --open-url)
         written.add(write(outDir.resolve("src/lib.rs"), buildLibRs(ir, desk)));
         written.add(write(outDir.resolve("src/main.rs"), buildMainRs(ir, desk, crateName)));
 
@@ -147,6 +182,32 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
     }
 
     private static String buildCargoToml(AloftAppIR ir, String crateName, Path runtimePath) {
+        return buildCargoToml(ir, crateName, runtimePath, List.of());
+    }
+
+    private static String buildCargoToml(AloftAppIR ir, String crateName, Path runtimePath,
+                                         List<AloftTargetSpecs.RustSpec.CrateDep> extraCrates) {
+        StringBuilder extraDeps = new StringBuilder();
+        StringBuilder targetDeps = new StringBuilder();
+        Set<String> seen = new LinkedHashSet<>();
+        for (AloftTargetSpecs.RustSpec.CrateDep dep : extraCrates) {
+            if (dep == null || dep.name() == null || dep.name().isBlank()) continue;
+            String key = (dep.targetCfg() != null ? dep.targetCfg() + ":" : "") + dep.name();
+            if (!seen.add(key)) continue;
+            String line;
+            if (dep.features() != null && !dep.features().isEmpty()) {
+                List<String> quoted = new ArrayList<>();
+                for (String f : dep.features()) quoted.add("\"" + f + "\"");
+                line = dep.name() + " = { version = \"" + dep.version() + "\", features = [" + String.join(", ", quoted) + "] }\n";
+            } else {
+                line = dep.name() + " = \"" + dep.version() + "\"\n";
+            }
+            if (dep.targetCfg() != null && !dep.targetCfg().isBlank()) {
+                targetDeps.append("[target.'").append(dep.targetCfg()).append("'.dependencies]\n").append(line).append("\n");
+            } else {
+                extraDeps.append(line);
+            }
+        }
         return """
                 [package]
                 name = "%s"
@@ -172,8 +233,8 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
                 [dependencies]
                 aloft-runtime = { path = "%s", default-features = false }
                 serde_json = "1"
-
-                # Hardened, high-performance desktop release profile (Full LTO + overflow checks + symbol strip)
+                %s
+                %s# Hardened, high-performance desktop release profile (Full LTO + overflow checks + symbol strip)
                 [profile.release]
                 opt-level = 3
                 lto = "fat"
@@ -191,7 +252,9 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
                 ir.getVersion(),
                 crateName,
                 slug(ir.getProjectId()),
-                runtimePath.toString().replace("\\", "\\\\")
+                runtimePath.toString().replace("\\", "\\\\"),
+                extraDeps.toString(),
+                targetDeps.toString()
         );
     }
 
@@ -226,6 +289,7 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
         StringBuilder sb = new StringBuilder();
         sb.append("#![forbid(unsafe_code)]\n");
         sb.append("#![allow(dead_code)]\n\n");
+        sb.append("pub mod capabilities;\n");
         sb.append("pub mod classes;\n");
         sb.append("pub mod ui;\n\n");
         sb.append("use aloft_runtime::{AloftRpcClient, AloftScene, AloftSecurityConfig, AloftThemeTokens};\n\n");
@@ -255,6 +319,7 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
         sb.append("    let security = AloftSecurityConfig::default();\n");
         sb.append("    let rpc = AloftRpcClient::new(api_url, security);\n");
         sb.append("    let mut scene = AloftScene::new(APP_NAME, theme, rpc);\n");
+        sb.append("    crate::capabilities::register_all(&scene.ctx.capabilities);\n");
 
         String initialRoute = "/";
         boolean any = false;
@@ -288,6 +353,7 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
                     let args: Vec<String> = std::env::args().collect();
                     let mut api_url = std::env::var("ALOFT_API_URL").unwrap_or_else(|_| DEFAULT_API_URL.to_string());
                     let mut route: Option<String> = None;
+                    let mut open_url: Option<String> = None;
                     let mut dark_override: Option<bool> = None;
                     let mut preview_png: Option<String> = None;
                     let mut width: u32 = WINDOW_WIDTH;
@@ -299,6 +365,7 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
                         match args[i].as_str() {
                             "--backend" if i + 1 < args.len() => { api_url = args[i + 1].clone(); i += 2; }
                             "--route" if i + 1 < args.len() => { route = Some(args[i + 1].clone()); i += 2; }
+                            "--open-url" if i + 1 < args.len() => { open_url = Some(args[i + 1].clone()); i += 2; }
                             "--dark" => { dark_override = Some(true); i += 1; }
                             "--light" => { dark_override = Some(false); i += 1; }
                             "--render-preview" if i + 1 < args.len() => { preview_png = Some(args[i + 1].clone()); i += 2; }
@@ -310,6 +377,11 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
                     }
 
                     let mut scene = build_scene(&api_url, dark_override);
+                    if let Some(ref url) = open_url {
+                        if let Some(deep_route) = scene.ctx.handle_deep_link(url) {
+                            scene.navigate(&deep_route);
+                        }
+                    }
                     if let Some(ref r) = route {
                         scene.navigate(r);
                     }
@@ -470,9 +542,62 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
         List<Path> written = new ArrayList<>();
         String appId = cfg.getApplicationId();
         Path appDir = outDir.resolve("app");
+
+        // Dynamically aggregate permissions, features, intent-filters (App Links!), Gradle deps, and Java bridges from modules
+        Set<String> permissions = new LinkedHashSet<>();
+        permissions.add("android.permission.INTERNET");
+        Map<String, Boolean> features = new LinkedHashMap<>();
+        List<String> intentFilters = new ArrayList<>();
+        Set<String> gradleDeps = new LinkedHashSet<>();
+        AloftModuleRegistry modReg = ir.getModuleRegistry();
+        if (modReg != null) {
+            for (AloftCapabilityPermission p : modReg.getRequiredPermissions(AloftPlatformTarget.ANDROID)) {
+                String k = p.getPlatformKey(AloftPlatformTarget.ANDROID);
+                if (k != null && !k.isBlank()) permissions.add(k);
+            }
+            for (AloftPlatformBridge bridge : modReg.getPlatformBridges()) {
+                AloftTargetSpecs.AndroidSpec spec = bridge.getAndroidSpec(modReg.getBridgeContext(bridge.getCapabilityId()));
+                if (spec == null) continue;
+                permissions.addAll(spec.getPermissions());
+                for (AloftTargetSpecs.AndroidSpec.FeatureDecl f : spec.getFeatures()) {
+                    features.merge(f.name(), f.required(), (a, b) -> a || b);
+                }
+                intentFilters.addAll(spec.getActivityIntentFiltersXml());
+                gradleDeps.addAll(spec.getGradleDependencies());
+                if (spec.getBridgeClassName() != null && !spec.getBridgeClassName().isBlank() && !spec.getJavaBridgeSource().isBlank()) {
+                    Path bridgePath = appDir.resolve("src/main/java")
+                            .resolve(appId.replace('.', '/'))
+                            .resolve("capabilities")
+                            .resolve(spec.getBridgeClassName() + ".java");
+                    written.add(write(bridgePath, spec.getJavaBridgeSource().replace("__ALOFT_ANDROID_PKG__", appId)));
+                }
+            }
+        }
+
+        StringBuilder gradleDepLines = new StringBuilder();
+        for (String dep : gradleDeps) {
+            gradleDepLines.append("    implementation '").append(dep).append("'\n");
+        }
+
+        StringBuilder permLines = new StringBuilder();
+        for (String p : permissions) {
+            permLines.append("    <uses-permission android:name=\"").append(p).append("\" />\n");
+        }
+        for (Map.Entry<String, Boolean> f : features.entrySet()) {
+            permLines.append("    <uses-feature android:name=\"").append(f.getKey())
+                    .append("\" android:required=\"").append(f.getValue()).append("\" />\n");
+        }
+
+        StringBuilder intentXml = new StringBuilder();
+        for (String filter : intentFilters) {
+            for (String line : filter.split("\n")) {
+                intentXml.append("            ").append(line).append("\n");
+            }
+        }
+
         written.add(write(outDir.resolve("settings.gradle"), "rootProject.name = \"" + ir.getDisplayName() + "\"\ninclude ':app'\n"));
         written.add(write(outDir.resolve("build.gradle"), "plugins {\n    id 'com.android.application' version '8.7.2' apply false\n}\n"));
-        // ZERO Material Design, ZERO AppCompat, ZERO Kotlin! Pure Android NativeActivity shell loading lib<crateName>.so
+        // ZERO Material Design, ZERO AppCompat! Pure Android NativeActivity shell loading lib<crateName>.so + module JNI bridges
         written.add(write(appDir.resolve("build.gradle"), """
                 plugins {
                     id 'com.android.application'
@@ -495,13 +620,12 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
                 }
                 dependencies {
                     // Intentionally zero Material Design and zero AppCompat — all UI controls are hand-built in Rust!
-                }
-                """.formatted(appId, cfg.getCompileSdk(), appId, cfg.getMinSdk(), cfg.getTargetSdk(), ir.getVersion())));
+                %s}
+                """.formatted(appId, cfg.getCompileSdk(), appId, cfg.getMinSdk(), cfg.getTargetSdk(), ir.getVersion(), gradleDepLines.toString())));
         written.add(write(appDir.resolve("src/main/AndroidManifest.xml"), """
                 <?xml version="1.0" encoding="utf-8"?>
                 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-                    <uses-permission android:name="android.permission.INTERNET" />
-                    <application
+                %s    <application
                         android:label="%s"
                         android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
                         android:usesCleartextTraffic="true">
@@ -514,10 +638,10 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
                                 <action android:name="android.intent.action.MAIN" />
                                 <category android:name="android.intent.category.LAUNCHER" />
                             </intent-filter>
-                        </activity>
+                %s        </activity>
                     </application>
                 </manifest>
-                """.formatted(ir.getDisplayName(), crateName)));
+                """.formatted(permLines.toString(), ir.getDisplayName(), crateName, intentXml.toString())));
         Path sh = write(outDir.resolve("build-android-apk.sh"), """
                 #!/usr/bin/env bash
                 set -euo pipefail
@@ -534,6 +658,95 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
 
     private static List<Path> emitIosShell(AloftAppIR ir, BuildConfig.IosTargetConfig cfg, Path outDir, String crateName) throws IOException {
         List<Path> written = new ArrayList<>();
+
+        // Dynamically aggregate Info.plist usage descriptions, URL schemes, Universal Links associated domains, frameworks & Swift bridges
+        Map<String, String> infoPlist = new LinkedHashMap<>();
+        Set<String> urlSchemes = new LinkedHashSet<>();
+        Set<String> associatedDomains = new LinkedHashSet<>();
+        Map<String, Object> extraEntitlements = new LinkedHashMap<>();
+        Set<String> frameworks = new LinkedHashSet<>();
+
+        AloftModuleRegistry modReg = ir.getModuleRegistry();
+        if (modReg != null) {
+            for (AloftCapabilityPermission p : modReg.getRequiredPermissions(AloftPlatformTarget.IOS)) {
+                String k = p.getPlatformKey(AloftPlatformTarget.IOS);
+                if (k != null && !k.isBlank()) {
+                    infoPlist.putIfAbsent(k, p.getRationale().isBlank() ? "Required by " + ir.getDisplayName() : p.getRationale());
+                }
+            }
+            for (AloftPlatformBridge bridge : modReg.getPlatformBridges()) {
+                AloftTargetSpecs.IosSpec spec = bridge.getIosSpec(modReg.getBridgeContext(bridge.getCapabilityId()));
+                if (spec == null) continue;
+                infoPlist.putAll(spec.getInfoPlistStrings());
+                urlSchemes.addAll(spec.getUrlSchemes());
+                associatedDomains.addAll(spec.getAssociatedDomains());
+                extraEntitlements.putAll(spec.getEntitlements());
+                frameworks.addAll(spec.getFrameworks());
+                if (spec.getSwiftFileName() != null && !spec.getSwiftFileName().isBlank() && !spec.getSwiftBridgeSource().isBlank()) {
+                    written.add(write(outDir.resolve("Sources/Capabilities").resolve(spec.getSwiftFileName()), spec.getSwiftBridgeSource()));
+                }
+            }
+        }
+
+        // Info.plist
+        StringBuilder plist = new StringBuilder();
+        plist.append("""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+                <plist version="1.0">
+                <dict>
+                    <key>CFBundleDisplayName</key>
+                    <string>%s</string>
+                    <key>CFBundleShortVersionString</key>
+                    <string>%s</string>
+                """.formatted(ir.getDisplayName(), ir.getVersion()));
+        for (Map.Entry<String, String> e : infoPlist.entrySet()) {
+            plist.append("    <key>").append(e.getKey()).append("</key>\n");
+            plist.append("    <string>").append(e.getValue().replace("&", "&amp;").replace("<", "&lt;")).append("</string>\n");
+        }
+        if (!urlSchemes.isEmpty()) {
+            plist.append("    <key>CFBundleURLTypes</key>\n    <array>\n        <dict>\n");
+            plist.append("            <key>CFBundleURLName</key>\n            <string>").append(cfg.getBundleId()).append("</string>\n");
+            plist.append("            <key>CFBundleURLSchemes</key>\n            <array>\n");
+            for (String s : urlSchemes) plist.append("                <string>").append(s).append("</string>\n");
+            plist.append("            </array>\n        </dict>\n    </array>\n");
+        }
+        plist.append("</dict>\n</plist>\n");
+        written.add(write(outDir.resolve("Info.plist"), plist.toString()));
+
+        // Entitlements.plist (Universal Links associated-domains + custom entitlements)
+        boolean hasEntitlements = !associatedDomains.isEmpty() || !extraEntitlements.isEmpty();
+        if (hasEntitlements) {
+            StringBuilder ent = new StringBuilder();
+            ent.append("""
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+                    <plist version="1.0">
+                    <dict>
+                    """);
+            if (!associatedDomains.isEmpty()) {
+                ent.append("    <key>com.apple.developer.associated-domains</key>\n    <array>\n");
+                for (String d : associatedDomains) ent.append("        <string>").append(d).append("</string>\n");
+                ent.append("    </array>\n");
+            }
+            for (Map.Entry<String, Object> e : extraEntitlements.entrySet()) {
+                ent.append("    <key>").append(e.getKey()).append("</key>\n");
+                if (e.getValue() instanceof Boolean b) ent.append(b ? "    <true/>\n" : "    <false/>\n");
+                else ent.append("    <string>").append(e.getValue()).append("</string>\n");
+            }
+            ent.append("</dict>\n</plist>\n");
+            written.add(write(outDir.resolve("Entitlements.plist"), ent.toString()));
+        }
+
+        StringBuilder fwYaml = new StringBuilder();
+        if (!frameworks.isEmpty()) {
+            fwYaml.append("    dependencies:\n");
+            for (String fw : frameworks) {
+                fwYaml.append("      - sdk: ").append(fw).append(".framework\n");
+            }
+        }
+        String entSetting = hasEntitlements ? "        CODE_SIGN_ENTITLEMENTS: Entitlements.plist\n" : "";
+
         written.add(write(outDir.resolve("project.yml"), """
                 name: %s_iOS
                 options:
@@ -545,12 +758,18 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
                     deploymentTarget: "%s"
                     sources:
                       - Sources
+                    info:
+                      path: Info.plist
                     settings:
                       base:
                         PRODUCT_BUNDLE_IDENTIFIER: %s
                         MARKETING_VERSION: "%s"
-                        OTHER_LDFLAGS: "-l%s"
-                """.formatted(ir.getProjectId(), cfg.getBundleId(), ir.getProjectId(), cfg.getDeploymentTarget(), cfg.getBundleId(), ir.getVersion(), crateName)));
+                        INFOPLIST_FILE: Info.plist
+                %s        OTHER_LDFLAGS: "-l%s"
+                %s""".formatted(
+                ir.getProjectId(), cfg.getBundleId(), ir.getProjectId(),
+                cfg.getDeploymentTarget(), cfg.getBundleId(), ir.getVersion(),
+                entSetting, crateName, fwYaml.toString())));
         Path sh = write(outDir.resolve("build-ios-xcframework.sh"), """
                 #!/usr/bin/env bash
                 set -euo pipefail

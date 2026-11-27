@@ -67,6 +67,15 @@ public class AloftWebSocketModule extends AloftModule {
             }
             context.registerService(WebSocketHubTransport.class, transport);
             context.registerService(AloftWebSocketModule.class, this);
+            // Register bidirectional server->client capability RPC invoker so server-side .aloft/Java code
+            // can dynamically invoke browser/mobile capabilities (Camera, Bluetooth, AppLinks, Notifications, etc.)!
+            context.registerService(AloftPlatformBridge.RemoteCapabilityInvoker.class,
+                    (capId, action, params) -> {
+                        AloftSessionManager.AloftSession active = AloftSessionManager.getActiveSession();
+                        String uid = (active != null && active.getUserId() != null) ? String.valueOf(active.getUserId()) : null;
+                        String sid = active != null ? active.getId() : null;
+                        return transport.invokeClientCapability(uid, sid, capId, action, params, 8000L);
+                    });
         }
     }
 
@@ -172,6 +181,7 @@ public class AloftWebSocketModule extends AloftModule {
         private final Map<String, Session> connections = new ConcurrentHashMap<>();
         private final Map<String, CopyOnWriteArrayList<Session>> bySessionId = new ConcurrentHashMap<>();
         private final Map<String, CopyOnWriteArrayList<Session>> byUserId = new ConcurrentHashMap<>();
+        private final Map<String, java.util.concurrent.CompletableFuture<Object>> pendingCapabilityCalls = new ConcurrentHashMap<>();
 
         public WebSocketHubTransport(String endpointPath) {
             this.endpointPath = endpointPath;
@@ -240,9 +250,76 @@ public class AloftWebSocketModule extends AloftModule {
                             sendToUserOrSession(sender.getUserId(), sender.getAloftSessionId(), json, sender.getConnectionId());
                         }
                     }
+                    case "capabilityResponse" -> {
+                        String reqId = obj.get("requestId") != null ? String.valueOf(obj.get("requestId")) : null;
+                        if (reqId != null) {
+                            java.util.concurrent.CompletableFuture<Object> fut = pendingCapabilityCalls.remove(reqId);
+                            if (fut != null) {
+                                boolean ok = !(obj.get("ok") instanceof Boolean b) || b;
+                                if (ok) fut.complete(obj.get("result"));
+                                else fut.completeExceptionally(new RuntimeException(
+                                        obj.get("error") != null ? String.valueOf(obj.get("error")) : "Client capability error"));
+                            }
+                        }
+                    }
+                    case "capabilityEvent" -> {
+                        // Relay hardware/OS capability events (e.g. deepLink, bluetooth deviceDiscovered) across sibling tabs
+                        Map<String, Object> relay = new LinkedHashMap<>();
+                        for (Object k : obj.keySet()) relay.put(String.valueOf(k), obj.get(k));
+                        relay.put("originConnectionId", sender.getConnectionId());
+                        sendToUserOrSession(sender.getUserId(), sender.getAloftSessionId(),
+                                AloftCallableRuntime.serializeToJson(relay), sender.getConnectionId());
+                    }
                     default -> { }
                 }
             } catch (Exception ignored) { }
+        }
+
+        /**
+         * Sends a live {@code capabilityRequest} over WebSocket to a connected client tab for the given
+         * user/session and awaits its {@code capabilityResponse}.
+         */
+        public Object invokeClientCapability(String userId, String sessionId,
+                                             String capabilityId, String action,
+                                             Map<String, Object> params, long timeoutMs) throws Exception {
+            Session target = findFirstOpenSession(userId, sessionId);
+            if (target == null) {
+                throw new IllegalStateException("No open WebSocket client connected for capability '" + capabilityId + "." + action + "'");
+            }
+            String reqId = UUID.randomUUID().toString();
+            java.util.concurrent.CompletableFuture<Object> fut = new java.util.concurrent.CompletableFuture<>();
+            pendingCapabilityCalls.put(reqId, fut);
+            Map<String, Object> req = new LinkedHashMap<>();
+            req.put("type", "capabilityRequest");
+            req.put("requestId", reqId);
+            req.put("capability", capabilityId);
+            req.put("action", action);
+            req.put("params", params != null ? params : Map.of());
+            target.sendText(AloftCallableRuntime.serializeToJson(req));
+            try {
+                return fut.get(timeoutMs > 0 ? timeoutMs : 8000L, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } finally {
+                pendingCapabilityCalls.remove(reqId);
+            }
+        }
+
+        private Session findFirstOpenSession(String userId, String sessionId) {
+            if (sessionId != null && !sessionId.isBlank()) {
+                List<Session> list = bySessionId.get(sessionId);
+                if (list != null) {
+                    for (Session s : list) if (s != null && s.isOpen()) return s;
+                }
+            }
+            if (userId != null && !userId.isBlank()) {
+                List<Session> list = byUserId.get(userId);
+                if (list != null) {
+                    for (Session s : list) if (s != null && s.isOpen()) return s;
+                }
+            }
+            for (Session s : connections.values()) {
+                if (s != null && s.isOpen()) return s;
+            }
+            return null;
         }
 
         @Override
@@ -380,6 +457,22 @@ public class AloftWebSocketModule extends AloftModule {
                             emitEvent('clearSession', msg);
                           } else if (msg.type === 'event') {
                             emitEvent(msg.event || 'message', msg.data);
+                          } else if (msg.type === 'capabilityRequest' && msg.requestId) {
+                            if (window.Aloft.capabilities && typeof window.Aloft.capabilities.invoke === 'function') {
+                              Promise.resolve(window.Aloft.capabilities.invoke(msg.capability, msg.action, msg.params || {}))
+                                .then(function (result) {
+                                  sendJson({ type: 'capabilityResponse', requestId: msg.requestId, ok: true, result: result });
+                                })
+                                .catch(function (err) {
+                                  sendJson({ type: 'capabilityResponse', requestId: msg.requestId, ok: false, error: (err && err.message) ? err.message : String(err) });
+                                });
+                            } else {
+                              sendJson({ type: 'capabilityResponse', requestId: msg.requestId, ok: false, error: 'Capabilities runtime unavailable' });
+                            }
+                          } else if (msg.type === 'capabilityEvent' && msg.capability && msg.event) {
+                            if (window.Aloft.capabilities && typeof window.Aloft.capabilities.emit === 'function') {
+                              window.Aloft.capabilities.emit(msg.capability, msg.event, msg.data, true);
+                            }
                           } else if (msg.type === 'connected') {
                             emitEvent('connected', msg);
                           }

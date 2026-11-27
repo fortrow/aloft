@@ -182,6 +182,35 @@ public class DebugServer {
                 res.bytes(rendered.getBytes(StandardCharsets.UTF_8), asset.getType().getMimeType());
             });
         }
+        // Mount dynamic module HTTP endpoints (e.g., /.well-known/apple-app-site-association, /.well-known/assetlinks.json)
+        for (AloftModuleRegistry.RegisteredRoute rr : this.moduleRegistry.getModuleRoutes()) {
+            var route = rr.route();
+            router.route(route.getMethod(), route.getPath(), (req, res) -> {
+                AloftSessionManager.AloftSession sess = sessionManager.getExisting(req);
+                var mReq = new io.extendedweb.aloft.lib.modules.AloftModuleRoute.RouteRequest(
+                        req.method(), req.path(), extractHeaderMap(req), req.queryParams(),
+                        req.bodyBytes(),
+                        sess != null ? sess.getId() : null,
+                        sess != null && sess.getUserId() != null ? String.valueOf(sess.getUserId()) : null
+                );
+                try {
+                    var mRes = route.getHandler().handle(mReq, rr.context() != null ? rr.context() : fallbackCtx);
+                    if (mRes != null) {
+                        if (mRes.headers() != null) mRes.headers().forEach(res::header);
+                        res.status(mRes.status()).bytes(mRes.body(), mRes.contentType());
+                    }
+                } catch (Exception e) {
+                    res.status(500).json("{\"ok\":false,\"error\":\"" + escapeJson(e.getMessage()) + "\"}");
+                }
+            });
+        }
+        // Dynamic capability introspection endpoint for browsers, A.IDE, and native clients
+        router.get("/__aloft/capabilities", (req, res) -> {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ok", true);
+            out.put("capabilities", this.moduleRegistry.describeCapabilities());
+            res.json(AloftCallableRuntime.serializeToJson(out));
+        });
     }
 
     private AloftModuleContext resolveAssetContext(AloftClientAsset asset, AloftModuleContext fallback) {

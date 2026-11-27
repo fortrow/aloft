@@ -34,7 +34,31 @@ import java.util.stream.Stream;
 public final class AloftPackageManager {
 
     public static final String LOCK_FILE = "aloft-lock.json";
-    public static final Set<String> BUILTIN_MODULES = Set.of(AloftWebSocketModule.MODULE_ID);
+    public static final Set<String> BUILTIN_MODULES = Set.of(
+            AloftWebSocketModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.CameraModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.BluetoothModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.AppLinksModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.GeolocationModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.BiometricsModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.NotificationsModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.DevToolsModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.OfflineModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.LifecycleModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.FileSystemModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.SecureStorageModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.OAuthModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.JFluxEncryptedApiModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.IntlModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.EncodingModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.CryptoModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.UuidModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.PdfModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.XmlModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.BitwiseModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.CsvModule.MODULE_ID,
+            io.extendedweb.aloft.server.modules.builtin.ShellModule.MODULE_ID
+    );
 
     public record InstallReport(
             List<String> installed,

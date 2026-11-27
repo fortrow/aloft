@@ -925,6 +925,65 @@
     }, 1000);
   }
 
+  // === 7. Dynamic Cross-Platform Capabilities Registry ===
+  var capabilityMap = new Map();
+  var capabilityListeners = new Map();
+  var capabilities = {
+    register: function (id, impl) {
+      if (!id || !impl) return;
+      capabilityMap.set(String(id), impl);
+    },
+    has: function (id) {
+      return capabilityMap.has(String(id));
+    },
+    get: function (id) {
+      return capabilityMap.get(String(id)) || null;
+    },
+    list: function () {
+      var out = [];
+      capabilityMap.forEach(function (impl, id) {
+        var avail = typeof impl.isAvailable === 'function' ? !!impl.isAvailable() : true;
+        out.push({ id: id, available: avail, actions: Object.keys(impl).filter(function (k) { return typeof impl[k] === 'function'; }) });
+      });
+      return out;
+    },
+    invoke: async function (id, action, params) {
+      var cap = capabilityMap.get(String(id));
+      if (!cap) throw new Error('Aloft capability not registered: ' + id);
+      var fn = cap[String(action)];
+      if (typeof fn !== 'function') throw new Error('Aloft capability action not found: ' + id + '.' + action);
+      return await fn.call(cap, params || {});
+    },
+    on: function (id, event, fn) {
+      if (typeof fn !== 'function') return function () {};
+      var key = String(id) + '::' + String(event);
+      if (!capabilityListeners.has(key)) capabilityListeners.set(key, new Set());
+      capabilityListeners.get(key).add(fn);
+      return function () {
+        var s = capabilityListeners.get(key);
+        if (s) s.delete(fn);
+      };
+    },
+    emit: function (id, event, data, fromRemote) {
+      var key = String(id) + '::' + String(event);
+      var wild = String(id) + '::*';
+      [key, wild].forEach(function (k) {
+        var set = capabilityListeners.get(k);
+        if (set) set.forEach(function (fn) { try { fn(data, event); } catch (_) {} });
+      });
+      if (!fromRemote && window.Aloft && window.Aloft.ws && typeof window.Aloft.ws.send === 'function') {
+        window.Aloft.ws.send({ type: 'capabilityEvent', capability: id, event: event, data: data });
+      }
+    }
+  };
+
+  var nativeProxy = typeof Proxy === 'function'
+    ? new Proxy({}, {
+        get: function (_t, prop) { return capabilityMap.get(String(prop)); },
+        has: function (_t, prop) { return capabilityMap.has(String(prop)); }
+      })
+    : {};
+
   var Aloft = {
     __initialized: true,
     version: '1.0.0',
@@ -932,7 +991,10 @@
     store: store,
     cache: viewCache,
     router: router,
+    capabilities: capabilities,
+    native: nativeProxy,
     mount: mount,
+    goto: function (path, opts) { return router.push(path, opts); },
     navigate: function (path, opts) { return router.push(path, opts); },
     onStaticChange: function (keyOrCallback, cb) { return store.onStaticChange(keyOrCallback, cb); },
     syncBindings: syncAllBindings

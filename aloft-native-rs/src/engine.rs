@@ -1,6 +1,7 @@
 //! Interactive scene controller (`AloftScene`), headless PNG renderer, and cross-platform
 //! `winit` + `softbuffer` native window runner (Windows, Linux, macOS, Android, iOS).
 
+use crate::capabilities::AloftCapabilityRegistry;
 use crate::dom::{AloftDomRegistry, AloftReactiveState};
 use crate::layout::{compute_layout, TextMetricsHelper};
 use crate::node::UiNode;
@@ -22,6 +23,7 @@ pub struct AloftSceneContext {
     pub dom: AloftDomRegistry,
     pub state: AloftReactiveState,
     pub rpc: AloftRpcClient,
+    pub capabilities: AloftCapabilityRegistry,
     pub navigate_target: Rc<std::cell::RefCell<Option<String>>>,
     next_uid: Rc<std::cell::RefCell<u64>>,
 }
@@ -33,9 +35,18 @@ impl AloftSceneContext {
             dom: AloftDomRegistry::new(),
             state: AloftReactiveState::new(),
             rpc,
+            capabilities: AloftCapabilityRegistry::with_builtins(),
             navigate_target: Rc::new(std::cell::RefCell::new(None)),
             next_uid: Rc::new(std::cell::RefCell::new(1)),
         }
+    }
+
+    pub fn handle_deep_link(&self, url: &str) -> Option<String> {
+        if let Some(route) = self.capabilities.handle_incoming_deep_link(url) {
+            self.navigate(&route);
+            return Some(route);
+        }
+        None
     }
 
     pub fn next_uid(&self) -> u64 {

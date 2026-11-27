@@ -7,6 +7,7 @@ import io.extendedweb.aloft.lib.application.config.BuildConfig;
 import io.extendedweb.aloft.lib.application.config.RoutesConfig;
 import io.extendedweb.aloft.lib.http.supporting.Route;
 import io.extendedweb.aloft.lib.lang.structure.AloftTheme;
+import io.extendedweb.aloft.lib.modules.AloftModuleRegistry;
 import io.extendedweb.aloft.server.compiler.compile.base.AloftCompiler;
 import io.extendedweb.aloft.server.compiler.compile.base.AloftFunctionContainer;
 import io.extendedweb.aloft.server.compiler.compile.base.objects.*;
@@ -170,6 +171,7 @@ public final class AloftAppIR {
     private final Map<String, HashMap<String, Object>> dbConfigs;
     private final CompiledObjectsRegister register;
     private final RoutesConfig endpoints;
+    private final AloftModuleRegistry moduleRegistry;
 
     private AloftAppIR(
             String projectId,
@@ -192,7 +194,8 @@ public final class AloftAppIR {
             String precompiledUpdatesJs,
             Map<String, HashMap<String, Object>> dbConfigs,
             CompiledObjectsRegister register,
-            RoutesConfig endpoints
+            RoutesConfig endpoints,
+            AloftModuleRegistry moduleRegistry
     ) {
         this.projectId = projectId;
         this.displayName = displayName;
@@ -215,6 +218,7 @@ public final class AloftAppIR {
         this.dbConfigs = Collections.unmodifiableMap(dbConfigs);
         this.register = register;
         this.endpoints = endpoints != null ? endpoints : new RoutesConfig(new org.json.simple.JSONObject());
+        this.moduleRegistry = moduleRegistry != null ? moduleRegistry : new AloftModuleRegistry();
     }
 
     public static AloftAppIR from(AloftCompiler compiler) {
@@ -300,9 +304,12 @@ public final class AloftAppIR {
                 reg.buildUpdatesJs(),
                 dbs,
                 reg,
-                endpoints
+                endpoints,
+                compiler.getModuleRegistry()
         );
     }
+
+    public AloftModuleRegistry getModuleRegistry() { return moduleRegistry; }
 
     public String getProjectId() { return projectId; }
     public String getDisplayName() { return displayName; }
