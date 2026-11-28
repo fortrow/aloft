@@ -98,12 +98,14 @@ mvn -B package -DskipTests
 ALOFT_PORT=8080 ALOFT_SQLITE_PATH=/var/lib/aloft/app.sqlite java -jar target/*-backend-*.jar
 ```
 
-### Docker & `docker-compose`
+### Docker Rapid Deployment Export (Java 25 Server)
+
+Docker is **not** a separate UI build type — it is a turnkey **rapid-deployment export of your compiled Java 25 server application** (`dist/backend`), generating a hardened multi-stage JDK 25 `Dockerfile`, `.dockerignore`, `docker-compose.yml` (with automatic MySQL/Redis services if configured in `settings.json`), and a one-command **`deploy.sh`** rollout script:
 
 ```bash
 aloft build --config settings.json --targets web,backend,docker --out ./dist
 cd dist/docker
-docker compose up --build -d
+./deploy.sh
 ```
 
 ### Reverse Proxy (`nginx` / Caddy) Checklist

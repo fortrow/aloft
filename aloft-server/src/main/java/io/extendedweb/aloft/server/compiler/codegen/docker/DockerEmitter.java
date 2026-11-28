@@ -15,8 +15,11 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Emits production multi-stage JDK 25 {@code Dockerfile}, {@code .dockerignore},
- * and {@code docker-compose.yml} wrapping the AOT-compiled Java HTTP/HTTPS backend and/or web app.
+ * Rapid-deployment Docker export for the AOT-compiled Java 25 Aloft server application.
+ *
+ * <p>Docker is NOT a separate {@code ::project} build type — it wraps the compiled Java backend
+ * ({@code dist/backend}) in a hardened multi-stage JDK 25 {@code Dockerfile}, {@code .dockerignore},
+ * {@code docker-compose.yml}, and one-command {@code deploy.sh} script for fast production rollout.
  */
 public final class DockerEmitter implements AloftTargetEmitter {
 
@@ -49,7 +52,30 @@ public final class DockerEmitter implements AloftTargetEmitter {
         if (docker.isCompose()) {
             written.add(write(outDir.resolve("docker-compose.yml"), buildComposeYml(ir, docker, backend)));
         }
+        Path deploySh = write(outDir.resolve("deploy.sh"), buildRapidDeployScript(ir, docker));
+        deploySh.toFile().setExecutable(true);
+        written.add(deploySh);
         return written;
+    }
+
+    private static String buildRapidDeployScript(AloftAppIR ir, BuildConfig.DockerTargetConfig docker) {
+        String slug = ir.getProjectId().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_-]+", "-");
+        String image = docker.getImageName().isBlank() ? slug + ":" + ir.getVersion() : docker.getImageName() + ":" + ir.getVersion();
+        return """
+                #!/usr/bin/env bash
+                set -euo pipefail
+                # Rapid Docker deployment export for Aloft Java 25 Server (%s)
+                DIR="$(cd "$(dirname "$0")" && pwd)"
+                cd "$DIR"
+                if command -v docker >/dev/null 2>&1 && [ -f docker-compose.yml ]; then
+                  echo "Building and deploying %s via docker compose..."
+                  docker compose up --build -d
+                else
+                  echo "Building Docker image %s from ../backend..."
+                  docker build -t "%s" -f Dockerfile ../backend
+                  docker run -d --name "%s" -p 8080:8080 "%s"
+                fi
+                """.formatted(ir.getDisplayName(), image, image, image, slug, image);
     }
 
     private static String buildDockerfile(AloftAppIR ir, BuildConfig.DockerTargetConfig docker, BuildConfig.BackendTargetConfig backend) {

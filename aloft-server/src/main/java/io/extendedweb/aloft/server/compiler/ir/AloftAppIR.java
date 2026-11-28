@@ -222,10 +222,24 @@ public final class AloftAppIR {
     }
 
     public static AloftAppIR from(AloftCompiler compiler) {
+        return from(compiler, (ProjectAloftObject) null);
+    }
+
+    /** Builds target-specific IR using the {@code ::project} declared for {@code targetBuildType} (e.g. {@code web}, {@code desktop}, {@code android}, {@code ios}). */
+    public static AloftAppIR from(AloftCompiler compiler, String targetBuildType) {
+        ProjectAloftObject targetProj = compiler.getRegister() != null
+                ? compiler.getRegister().getProjectForTarget(targetBuildType)
+                : compiler.getProjectObject();
+        return from(compiler, targetProj);
+    }
+
+    public static AloftAppIR from(AloftCompiler compiler, ProjectAloftObject projectOverride) {
         CompiledObjectsRegister reg = compiler.getRegister();
         AppConfig cfg = compiler.getConfig();
-        ProjectAloftObject projObj = compiler.getProjectObject();
-        _AloftProject runtimeProj = compiler.getProject();
+        ProjectAloftObject projObj = projectOverride != null ? projectOverride : compiler.getProjectObject();
+        _AloftProject runtimeProj = (projectOverride == null || projectOverride == compiler.getProjectObject())
+                ? compiler.getProject()
+                : null;
 
         String projectId = projObj != null ? projObj.getName()
                 : (cfg != null ? cfg.getName() : "AloftApp");

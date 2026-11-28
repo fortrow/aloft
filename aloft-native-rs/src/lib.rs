@@ -156,4 +156,61 @@ mod tests {
         let nfc_res = caps.invoke("nfc", "readTag", serde_json::json!({})).unwrap();
         assert_eq!(nfc_res["tag"], "04:AA:BB");
     }
+
+    #[test]
+    fn native_math_stdlib_and_mount_slot_helpers_work() {
+        // Math constants & functions
+        assert!((AloftRt::PI - std::f64::consts::PI).abs() < 1e-12);
+        assert!((AloftRt::TAU - std::f64::consts::TAU).abs() < 1e-12);
+        assert_eq!(AloftRt::math_clamp(&serde_json::json!(150), &serde_json::json!(0), &serde_json::json!(100)), serde_json::json!(100.0));
+        assert_eq!(AloftRt::math_lerp(&serde_json::json!(10), &serde_json::json!(20), &serde_json::json!(0.5)), serde_json::json!(15.0));
+        assert_eq!(AloftRt::math_hypot(&serde_json::json!(3), &serde_json::json!(4)), serde_json::json!(5.0));
+        assert_eq!(AloftRt::math_round(&serde_json::json!(3.6)), serde_json::json!(4));
+        let rnd = AloftRt::math_random().as_f64().unwrap();
+        assert!((0.0..1.0).contains(&rnd));
+        let rint = AloftRt::math_random_int(&serde_json::json!(5), &serde_json::json!(10)).as_i64().unwrap();
+        assert!((5..=10).contains(&rint));
+
+        // Stdlib functions
+        assert_eq!(AloftRt::to_fixed(&serde_json::json!(3.14159), &serde_json::json!(2)), serde_json::json!("3.14"));
+        let parts = AloftRt::split(&serde_json::json!("a,b,c"), &serde_json::json!(","));
+        assert_eq!(AloftRt::join(&parts, &serde_json::json!("-")), serde_json::json!("a-b-c"));
+        assert_eq!(AloftRt::replace(&serde_json::json!("hello world"), &serde_json::json!("world"), &serde_json::json!("aloft")), serde_json::json!("hello aloft"));
+        assert_eq!(AloftRt::range(&serde_json::json!(1), &serde_json::json!(4)), serde_json::json!([1, 2, 3]));
+        assert_eq!(AloftRt::sort(&serde_json::json!([3, 1, 2])), serde_json::json!([1, 2, 3]));
+        let encoded = AloftRt::json_encode(&serde_json::json!({"ok": true}));
+        assert_eq!(AloftRt::json_decode(&encoded)["ok"], serde_json::json!(true));
+
+        // Dynamic mount, unmount, slots, visibility, title & toasts on AloftSceneContext
+        let theme = AloftThemeTokens::default();
+        let rpc = AloftRpcClient::new("http://127.0.0.1:8080", AloftSecurityConfig::default());
+        let scene = AloftScene::new("Native Test", theme, rpc);
+        let ctx = &scene.ctx;
+
+        ctx.set_slot("sidebar", "NavPanel");
+        assert_eq!(ctx.get_slot("sidebar").as_deref(), Some("NavPanel"));
+        ctx.clear_slot("sidebar");
+        assert!(ctx.get_slot("sidebar").is_none());
+
+        ctx.mount("#modal-root", "ConfirmDialog");
+        assert_eq!(ctx.pending_mounts.borrow().len(), 1);
+        let modal = ctx.dom.register("modal-root", "div");
+        modal.borrow_mut().text_content = "Open".to_string();
+        ctx.unmount("#modal-root");
+        assert!(modal.borrow().hidden);
+        assert!(modal.borrow().text_content.is_empty());
+
+        let panel = ctx.dom.register("panel", "div");
+        ctx.hide("panel");
+        assert!(panel.borrow().hidden);
+        ctx.show("panel");
+        assert!(!panel.borrow().hidden);
+        ctx.toggle("panel");
+        assert!(panel.borrow().hidden);
+
+        ctx.set_title("Dashboard — Aloft");
+        assert_eq!(ctx.window_title.borrow().as_deref(), Some("Dashboard — Aloft"));
+        ctx.toast("Saved", "Changes written.", "success");
+        assert_eq!(ctx.toasts.borrow().len(), 1);
+    }
 }

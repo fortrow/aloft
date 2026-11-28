@@ -70,11 +70,11 @@ model User {
 
 | Syntax | Meaning |
 | --- | --- |
-| `*field type` | **Required** (`NOT NULL` column constraint) |
-| `::field type` | **Static session variable** (cached per session, live `${Model::field}` sync) |
-| `*::field type` | **Required + static session variable** |
-| `(field) type` | **Hidden** (excluded from JSON/API serialization, e.g., `(password)`) |
-| `field type = value` | **Default value** when omitted on insert |
+| `*var_name type` | **Required** (`NOT NULL` column constraint) |
+| `(var_name) type` | **Private / hidden** (kept server-side, excluded from client state & JSON serialization, e.g. `(password)`) |
+| `::var_name type` | **Static** (session-linked variable synced natively wherever `${Model::var_name}` is used) |
+| `*::var_name type` | **Required + static** (combines `*` and `::`) |
+| `var_name type = value` | **Default value** when omitted on insert |
 
 ### Automatic Conventions (`_AloftModel`)
 - **Table Name Inference:** `User` -> `users`, `Category` -> `categories`, `Status` -> `statuses`, `OrderItem` -> `order_items`.

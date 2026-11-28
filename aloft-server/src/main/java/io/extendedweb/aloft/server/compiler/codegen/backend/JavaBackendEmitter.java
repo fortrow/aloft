@@ -591,6 +591,9 @@ public final class JavaBackendEmitter implements AloftTargetEmitter {
         sb.append("        res.put(\"state\", toJsonSafe(state.toStateMap()));\n");
         sb.append("        res.put(\"dom\", dom.toDomSnapshotMap());\n");
         sb.append("        if (!state.getPendingMounts().isEmpty()) res.put(\"mounts\", state.getPendingMounts());\n");
+        sb.append("        if (!state.getPendingSlots().isEmpty()) res.put(\"slots\", state.getPendingSlots());\n");
+        sb.append("        if (state.getPendingTitle() != null) res.put(\"title\", state.getPendingTitle());\n");
+        sb.append("        if (!state.getPendingToasts().isEmpty()) res.put(\"toasts\", state.getPendingToasts());\n");
         sb.append("        if (state.getPendingNavigate() != null) res.put(\"navigate\", state.getPendingNavigate());\n");
         sb.append("        if (state.isPendingLogout()) {\n");
         sb.append("            if (sessionManager != null && session != null) sessionManager.logout(session);\n");

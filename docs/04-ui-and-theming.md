@@ -125,13 +125,23 @@ Column(gap: "sm", repeat: "items", as: "row", children: [
 ])
 ```
 
-### Dynamic Component Replacement (`mount()`)
+### Dynamic Mounting, Slots & Native UI Control
 
-Swap a target region dynamically from an `update` handler without a full page reload:
+Swap mounted sub-trees, update named layout/component slots, toggle visibility, and fire UI notifications directly from `update` handlers — identical across Web and Native Rust:
 
 ```aloft
 update openSettings() {
-    mount("SettingsPanel", "#main-slot")
+    mount("#main-slot", "SettingsPanel")
+    setSlot("header-actions", "SaveToolbar")
+    setTitle("Settings — MyPortal")
+    show("#settingsHelp")
+    toast("Settings opened", "info")
+}
+
+update resetWorkspace() {
+    clearSlot("header-actions")
+    unmount("#main-slot")
+    hide("#settingsHelp")
 }
 ```
 

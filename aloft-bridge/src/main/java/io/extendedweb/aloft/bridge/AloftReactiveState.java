@@ -18,6 +18,9 @@ public final class AloftReactiveState {
     private final java.util.Set<String> staticKeys = new java.util.LinkedHashSet<>();
     private final List<BiConsumer<String, Object>> listeners = new ArrayList<>();
     private final List<Map<String, String>> pendingMounts = new ArrayList<>();
+    private final Map<String, Object> pendingSlots = new LinkedHashMap<>();
+    private final List<Map<String, String>> pendingToasts = new ArrayList<>();
+    private String pendingTitle;
     private String pendingNavigate;
     private Object pendingLoginUser;
     private boolean pendingLogout;
@@ -71,9 +74,52 @@ public final class AloftReactiveState {
         String cleanComp = component.trim();
         String cleanTarget = (target == null || target.isBlank()) ? "#aloft-app" : target.trim();
         Map<String, String> entry = new LinkedHashMap<>();
+        entry.put("action", "mount");
         entry.put("target", cleanTarget);
         entry.put("component", cleanComp);
         pendingMounts.add(entry);
+    }
+
+    public void queueUnmount(String target) {
+        String cleanTarget = (target == null || target.isBlank()) ? "#aloft-app" : target.trim();
+        Map<String, String> entry = new LinkedHashMap<>();
+        entry.put("action", "unmount");
+        entry.put("target", cleanTarget);
+        pendingMounts.add(entry);
+    }
+
+    public void queueSlot(String slotName, Object content) {
+        if (slotName == null || slotName.isBlank()) return;
+        pendingSlots.put(slotName.trim(), content);
+    }
+
+    public void queueClearSlot(String slotName) {
+        if (slotName == null || slotName.isBlank()) return;
+        pendingSlots.put(slotName.trim(), "");
+    }
+
+    public Map<String, Object> getPendingSlots() {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(pendingSlots));
+    }
+
+    public void queueToast(String title, String message, String variant) {
+        Map<String, String> t = new LinkedHashMap<>();
+        t.put("title", title == null ? "" : title);
+        t.put("message", message == null ? "" : message);
+        t.put("variant", (variant == null || variant.isBlank()) ? "info" : variant);
+        pendingToasts.add(t);
+    }
+
+    public List<Map<String, String>> getPendingToasts() {
+        return Collections.unmodifiableList(new ArrayList<>(pendingToasts));
+    }
+
+    public void queueTitle(String title) {
+        this.pendingTitle = title;
+    }
+
+    public String getPendingTitle() {
+        return pendingTitle;
     }
 
     public List<Map<String, String>> getPendingMounts() {

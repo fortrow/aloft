@@ -73,28 +73,23 @@ model User {
 ```
 
 ### How It Works Under the Hood
-1. **One-Time Session Sync:** When a session starts or logs in, `/state` syncs all `::var` values once along with a monotonic revision number (`staticVersions`).
-2. **Instant Template Binding:** Use `${User::name}` anywhere in any component or page — no prop drilling, no manual context provider, no extra API call.
+1. **One-Time Session Sync:** When a session starts or logs in, `/state` syncs all `::` static model values once along with a monotonic revision number (`staticVersions`).
+2. **Native, Zero-Boilerplate Reactivity:** Simply reference `${User::name}` in any component or page. Aloft's runtime binds that node directly to the session's static variable — **you do not need to write `on User::name(...)` in components to keep the UI updated.**
 3. **Automatic Invalidation & Cross-Tab Broadcast:** Whenever `User` updates `name` on the backend:
    - `_AloftModel.notifyStaticFieldChanged(...)` increments the model's static revision.
-   - Connected clients receive the delta immediately over `/state` AND over **`@extendedweb/websockets`** (`/ws`), strictly scoped to that authenticated user's session!
-4. **First-Class Change Listeners:**
+   - Connected clients receive the delta immediately over `/state` AND over **`@extendedweb/websockets`** (`/ws`), strictly scoped to that authenticated user's session, and natively re-render every bound `${User::name}` node across open tabs!
 
 ```aloft
+// Zero boilerplate — every component using ${User::name} stays live automatically
 component ProfileBadge {
-    var status = ""
-
     mount: Row(gap: "sm", children: [
         Avatar(name: "${User::name}"),
-        Text(text: "${User::name}"),
-        Badge(text: "${status}", show: "status")
+        Text(text: "${User::name}")
     ])
-
-    on User::name(next, prev) {
-        this.status = "Updated from " + prev + " to " + next
-    }
 }
 ```
+
+> **Optional Imperative Side-Effect Hook:** Only if you need an explicit custom side effect on change (such as triggering a native notification or logging analytics), you may optionally attach `on User::name(next, prev) { ... }` in one place — never repeat it across components just to display updated values.
 
 ---
 

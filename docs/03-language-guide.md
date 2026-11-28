@@ -102,21 +102,42 @@ Supported properties on `#id` across Web DOM and Native Rust:
 
 ## 3. All 10 Top-Level Declarations
 
-### 3.1 `::project` (Singleton Application Manifest)
+### 3.1 `::project` (Application Manifest — Separate Projects per Build Type)
 
-Declares your application's identity, theme, and active route group:
+A workspace can define a single shared `::project` **or** separate `::project` blocks per build type (`web`, `backend`, `desktop`, `android`, `ios`, `mobile`), each with its own display name, theme, and route table:
 
 ```aloft
-source ./MyTheme.aloft
-source ./MyRoutes.aloft
+source ./WebTheme.aloft
+source ./MobileTheme.aloft
+source ./WebRoutes.aloft
+source ./MobileRoutes.aloft
 
-::project MyPortal {
-    name: "MyPortal"
+::project WebPortal {
+    target: web
+    name: "MyPortal Web"
     version: "1.0.0"
-    theme: MyTheme
-    routes: default
+    theme: WebTheme
+    routes: webRoutes
+}
+
+::project DesktopStudio {
+    target: desktop
+    name: "MyPortal Desktop"
+    version: "1.0.0"
+    theme: WebTheme
+    routes: webRoutes
+}
+
+::project MobileApp {
+    target: mobile          // applies to both Android and iOS (or declare target: android / target: ios separately)
+    name: "MyPortal Mobile"
+    version: "1.0.0"
+    theme: MobileTheme
+    routes: mobileRoutes
 }
 ```
+
+> **Note on Docker:** Docker is **not** a separate `::project` build type — it is a rapid-deployment container export (`aloft build --targets backend,docker`) wrapping the compiled Java 25 server application with `Dockerfile`, `docker-compose.yml`, and `deploy.sh`.
 
 ### 3.2 `::routes` (Route Table)
 
@@ -206,7 +227,10 @@ element StatTile {
 
 ### 3.6 `model` (Database Schema & ORM Entity)
 
-Declares a persistent table backed by JFlux 1.2.1 (`*` marks required fields, `::` marks session-cached static fields, `(...)` marks hidden fields):
+Declares a persistent table backed by JFlux 1.2.1 using Aloft's three concise field modifiers:
+- **`*`** = **required** (`NOT NULL`)
+- **`(var_name)`** = **private / hidden** (never exposed to clients or JSON)
+- **`::`** = **static** (session-linked variable synced automatically everywhere `${Model::field}` appears)
 
 ```aloft
 model User {
@@ -216,9 +240,9 @@ model User {
     softDeletes: true
 
     id int
-    *::name string          // Required + session-cached static variable
-    *email string           // Required (NOT NULL)
-    (password) string       // Hidden from JSON serialization
+    *::name string          // * required + :: session-linked static variable
+    *email string           // * required (NOT NULL)
+    (password) string       // (var_name) private / hidden from clients & JSON
     role string = "member"
 }
 ```
@@ -287,20 +311,75 @@ theme BrandTheme {
 
 ---
 
-## 4. Navigation & Dynamic Component Mounting
+## 4. Native Functions, Dynamic Mounts, Slots & Math Library
 
-### Page Navigation (`goto`)
+Aloft provides a rich set of built-in native functions compiled with 1:1 parity across **Web JS**, **Java 25 Backend**, and **Native Rust**.
+
+### 4.1 Mount, Slots, UI & Navigation Functions
+
+| Function | Description |
+| --- | --- |
+| `mount(componentName)` / `mount(targetSelector, componentName)` | Dynamically mount or swap a component into `#aloft-app` or a named target container |
+| `unmount(targetSelector)` | Clear and unmount a dynamically mounted container |
+| `setSlot(slotName, contentOrComponent)` | Dynamically update a named `slot` inside a layout or component (text or component name) |
+| `clearSlot(slotName)` | Empty a named `slot` |
+| `show(idOrSelector)` / `hide(idOrSelector)` / `toggle(idOrSelector)` | Show, hide, or toggle element visibility |
+| `focus(idOrSelector)` / `scrollTo(idOrSelector)` | Focus an input or smoothly scroll an element into view |
+| `setAttr(id, attr, val)` / `addClass(id, cls)` / `removeClass(id, cls)` | Mutate DOM attributes or state classes cleanly |
+| `setTitle(title)` | Update the browser tab or native desktop window title |
+| `toast(message, variant?)` / `notify(title, message, variant?)` | Display a transient UI notification toast (`info`, `success`, `warning`, `error`) |
+| `setState(key, value)` / `getState(key)` | Explicitly write or read reactive state keys |
+| `goto "/path"` / `navigate(path)` / `redirect(path)` / `back()` / `reload()` | Client-side SPA & native scene navigation |
 
 ```aloft
-update goHome() {
-    goto "/dashboard"
+update openAnalyticsTab() {
+    mount("#workspace-panel", "AnalyticsView")
+    setSlot("toolbar-actions", "ExportToolbar")
+    setTitle("Analytics — MyPortal")
+    show("#filterBar")
+    toast("Analytics loaded", "success")
+}
+
+update closePanel() {
+    clearSlot("toolbar-actions")
+    unmount("#workspace-panel")
+    hide("#filterBar")
 }
 ```
 
-- On Web: performs a zero-flicker SPA transition (fetching only changed views and caching by SHA-256 hash in `localStorage`).
-- On Rust Desktop/Mobile: compiles directly to `ctx.navigate("/dashboard")`.
+### 4.2 Built-In `Math` Library (Universal Java / JS / Rust)
 
-### Calling Built-In Modules
+| API | Description |
+| --- | --- |
+| `Math.PI`, `Math.E`, `Math.TAU` | Mathematical constants (`π`, `e`, `2π`) |
+| `Math.abs(x)`, `Math.sign(x)` | Absolute value and sign (`-1`, `0`, `1`) |
+| `Math.floor(x)`, `Math.ceil(x)`, `Math.round(x)`, `Math.trunc(x)` | Rounding & truncation |
+| `Math.min(a, b)`, `Math.max(a, b)`, `Math.clamp(x, min, max)` | Bounds & clamping |
+| `Math.pow(base, exp)`, `Math.sqrt(x)`, `Math.cbrt(x)`, `Math.hypot(a, b)` | Powers, roots & Euclidean distance |
+| `Math.sin(x)`, `Math.cos(x)`, `Math.tan(x)`, `Math.asin(x)`, `Math.acos(x)`, `Math.atan(x)`, `Math.atan2(y, x)` | Trigonometry (radians) |
+| `Math.log(x)`, `Math.log10(x)`, `Math.log2(x)`, `Math.exp(x)` | Logarithms & exponentials |
+| `Math.random()`, `Math.randomInt(min, max)` | Random float `[0, 1)` and inclusive integer `[min, max]` |
+| `Math.lerp(a, b, t)`, `Math.toRadians(deg)`, `Math.toDegrees(rad)` | Interpolation & angle conversions |
+
+```aloft
+update computePricing(qty, unitPrice, discountPct) {
+    var clamped = Math.clamp(discountPct, 0, 50)
+    var rawTotal = qty * unitPrice * (1 - clamped / 100)
+    var rounded = Math.round(rawTotal * 100) / 100
+    this.displayPrice = "$" + toFixed(rounded, 2)
+}
+```
+
+### 4.3 Universal String, Array, Object, JSON & Time Functions
+
+| Category | Built-In Functions |
+| --- | --- |
+| **Parsing & Numbers** | `parseInt(v)`, `parseFloat(v)`, `toFixed(v, digits)`, `isNaN(v)`, `isFinite(v)` |
+| **Strings** | `len(x)`, `str(x)`, `trim(s)`, `lower(s)`, `upper(s)`, `replace(s, from, to)`, `split(s, delim)`, `join(arr, delim)`, `startsWith(s, p)`, `endsWith(s, p)`, `contains(h, n)`, `substr(s, start, len?)`, `indexOf(s, sub)` |
+| **Arrays & Objects** | `push(arr, item)`, `pop(arr)`, `slice(arr, start, end?)`, `keys(obj)`, `values(obj)`, `merge(a, b)`, `range(start, end)`, `reverse(arr)`, `sort(arr)` |
+| **JSON & Time** | `jsonEncode(val)`, `jsonDecode(str)`, `now()` (Unix ms), `isoNow()` (ISO-8601 UTC), `log(msg)` / `print(msg)` |
+
+### 4.4 Calling Built-In Modules
 
 All 23 built-in `@extendedweb/*` modules are available directly as top-level classes in `.aloft` code across Web, Java Server, and Native Rust:
 

@@ -453,10 +453,21 @@ public class ClassAloftObject extends AloftObject {
                 }
             }
             String argList = String.join(", ", args);
-            // Rewrite RPC calls to CallableClassName::callable or internal callable functions into await __aloft.call(...)
+            // Rewrite RPC calls, Math extensions, and native UI/slot/stdlib functions
             if (c.expression() instanceof AloftParser.MemberExprContext m) {
                 String recv = m.expression().getText();
                 String fnName = m.var_name().getText();
+                if ("Math".equals(recv)) {
+                    String a0 = args.size() > 0 ? args.get(0) : "0";
+                    String a1 = args.size() > 1 ? args.get(1) : "0";
+                    String a2 = args.size() > 2 ? args.get(2) : "0";
+                    if ("clamp".equals(fnName)) return "Math.min(Math.max((" + a0 + "), (" + a1 + ")), (" + a2 + "))";
+                    if ("lerp".equals(fnName)) return "((" + a0 + ") + ((" + a1 + ") - (" + a0 + ")) * (" + a2 + "))";
+                    if ("randomInt".equals(fnName)) return "(Math.floor(Math.random() * ((" + a1 + ") - (" + a0 + ") + 1)) + (" + a0 + "))";
+                    if ("toRadians".equals(fnName)) return "((" + a0 + ") * Math.PI / 180)";
+                    if ("toDegrees".equals(fnName)) return "((" + a0 + ") * 180 / Math.PI)";
+                    return "Math." + fnName + "(" + argList + ")";
+                }
                 if ("this".equals(recv) && localCallables != null && localCallables.containsKey(fnName)) {
                     String target = localCallables.get(fnName);
                     return "(await window.__aloft.call('" + target + "', '" + fnName + "', [" + argList + "]))";
@@ -472,21 +483,31 @@ public class ClassAloftObject extends AloftObject {
                 }
             } else if (c.expression() instanceof AloftParser.PrimaryExprContext p && __.isset(p.primary().var_name())) {
                 String fnName = p.primary().var_name().getText();
-                if ("mount".equals(fnName)) {
-                    return "(await window.Aloft.mount(" + argList + "))";
-                }
-                if ("navigate".equals(fnName)) {
-                    return "(await window.Aloft.router.push(" + argList + "))";
-                }
-                if ("commit".equals(fnName)) {
-                    return "window.Aloft.store.commit(" + argList + ")";
-                }
-                if ("cacheState".equals(fnName) || "persistState".equals(fnName)) {
-                    return "window.Aloft.store.persist(" + argList + ")";
-                }
-                if (localCallables != null && localCallables.containsKey(fnName)) {
-                    String target = localCallables.get(fnName);
-                    return "(await window.__aloft.call('" + target + "', '" + fnName + "', [" + argList + "]))";
+                switch (fnName) {
+                    case "mount": return "(await window.Aloft.mount(" + argList + "))";
+                    case "unmount": return "window.Aloft.unmount(" + argList + ")";
+                    case "setSlot": return "(await window.Aloft.setSlot(" + argList + "))";
+                    case "clearSlot": return "window.Aloft.clearSlot(" + argList + ")";
+                    case "navigate", "redirect": return "(await window.Aloft.router.push(" + argList + "))";
+                    case "back": return "window.history.back()";
+                    case "reload": return "window.location.reload()";
+                    case "commit": return "window.Aloft.store.commit(" + argList + ")";
+                    case "cacheState", "persistState": return "window.Aloft.store.persist(" + argList + ")";
+                    case "setState": return "window.Aloft.store.set(" + argList + ")";
+                    case "getState": return "window.Aloft.store.get(" + argList + ")";
+                    case "setTitle": return "(document.title = String(" + (args.isEmpty() ? "''" : args.get(0)) + "))";
+                    case "show", "hide", "toggle", "focus", "scrollTo", "setAttr", "addClass", "removeClass", "toast", "notify":
+                        return "window.Aloft.ui." + fnName + "(" + argList + ")";
+                    case "len", "str", "trim", "lower", "upper", "replace", "split", "join",
+                         "startsWith", "endsWith", "contains", "substr", "indexOf", "toFixed",
+                         "push", "pop", "slice", "keys", "values", "merge", "range", "reverse", "sort",
+                         "jsonEncode", "jsonDecode", "now", "isoNow", "log", "print":
+                        return "window.Aloft.fn." + fnName + "(" + argList + ")";
+                    default:
+                        if (localCallables != null && localCallables.containsKey(fnName)) {
+                            String target = localCallables.get(fnName);
+                            return "(await window.__aloft.call('" + target + "', '" + fnName + "', [" + argList + "]))";
+                        }
                 }
             }
             return emitExprStatic(c.expression(), localCallables, callableClasses) + "(" + argList + ")";
@@ -495,6 +516,9 @@ public class ClassAloftObject extends AloftObject {
             return emitExprStatic(idx.expression(0), localCallables, callableClasses) + "[" + emitExprStatic(idx.expression(1), localCallables, callableClasses) + "]";
         }
         if (ctx instanceof AloftParser.MemberExprContext m) {
+            if ("Math".equals(m.expression().getText()) && "TAU".equals(m.var_name().getText())) {
+                return "(Math.PI * 2)";
+            }
             return emitExprStatic(m.expression(), localCallables, callableClasses) + "." + m.var_name().getText();
         }
         if (ctx instanceof AloftParser.StaticMemberExprContext sm) {

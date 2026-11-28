@@ -407,6 +407,18 @@ public final class RustAstEmitter {
                     default -> "Value::Null";
                 };
             }
+            // Math constants (Math.PI, Math.E, Math.TAU)
+            if (m.expression() instanceof AloftParser.PrimaryExprContext pe
+                    && __.isset(pe.primary().var_name())
+                    && "Math".equals(pe.primary().var_name().getText())
+                    && !locals.contains("Math") && !memberFields.contains("Math")) {
+                return switch (m.var_name().getText()) {
+                    case "PI" -> "json!(AloftRt::PI)";
+                    case "E" -> "json!(AloftRt::E)";
+                    case "TAU" -> "json!(AloftRt::TAU)";
+                    default -> "Value::Null";
+                };
+            }
             String target = emitExpr(m.expression(), mode, locals, memberFields, classVarTypes, inCtor);
             String prop = m.var_name().getText();
             if ("self".equals(target) && mode == Mode.FRONTEND_UPDATE) {
@@ -421,10 +433,15 @@ public final class RustAstEmitter {
             List<String> args = emitArgs(c.arg_list(), mode, locals, memberFields, classVarTypes, inCtor);
             if (c.expression() instanceof AloftParser.MemberExprContext m) {
                 String method = m.var_name().getText();
-                // Compile built-in @extendedweb/* module static calls directly to AloftCapabilityRegistry::invoke
                 if (m.expression() instanceof AloftParser.PrimaryExprContext pe
                         && __.isset(pe.primary().var_name())) {
                     String rawTarget = pe.primary().var_name().getText();
+                    // Native Math.* compilation
+                    if ("Math".equals(rawTarget) && !locals.contains("Math") && !memberFields.contains("Math")) {
+                        String mathRs = emitRustMathCall(method, args);
+                        if (mathRs != null) return mathRs;
+                    }
+                    // Compile built-in @extendedweb/* module static calls directly to AloftCapabilityRegistry::invoke
                     String capId = BUILTIN_MODULE_CAPABILITIES.get(rawTarget);
                     if (capId != null && !locals.contains(rawTarget) && !memberFields.contains(rawTarget)
                             && !classVarTypes.containsKey(rawTarget)) {
@@ -433,6 +450,11 @@ public final class RustAstEmitter {
                 }
                 String obj = emitExpr(m.expression(), mode, locals, memberFields, classVarTypes, inCtor);
                 return emitMethodCall(obj, method, args, classVarTypes);
+            }
+            if (c.expression() instanceof AloftParser.PrimaryExprContext pe && __.isset(pe.primary().var_name())) {
+                String fnName = pe.primary().var_name().getText();
+                String nativeRs = emitRustNativeCall(fnName, args, mode);
+                if (nativeRs != null) return nativeRs;
             }
             String callee = emitExpr(c.expression(), mode, locals, memberFields, classVarTypes, inCtor);
             return callee + "(" + String.join(", ", args) + ")";
@@ -501,6 +523,121 @@ public final class RustAstEmitter {
                     + emitExpr(t.expression(2), mode, locals, memberFields, classVarTypes, inCtor) + " })";
         }
         return "Value::Null";
+    }
+
+    private static String emitRustMathCall(String fn, List<String> args) {
+        String a0 = args.size() > 0 ? args.get(0) : "json!(0)";
+        String a1 = args.size() > 1 ? args.get(1) : "json!(0)";
+        String a2 = args.size() > 2 ? args.get(2) : "json!(0)";
+        return switch (fn) {
+            case "abs" -> "AloftRt::math_abs(&(" + a0 + "))";
+            case "floor" -> "AloftRt::math_floor(&(" + a0 + "))";
+            case "ceil" -> "AloftRt::math_ceil(&(" + a0 + "))";
+            case "round" -> "AloftRt::math_round(&(" + a0 + "))";
+            case "trunc" -> "AloftRt::math_trunc(&(" + a0 + "))";
+            case "sign" -> "AloftRt::math_sign(&(" + a0 + "))";
+            case "min" -> "AloftRt::math_min(&(" + a0 + "), &(" + a1 + "))";
+            case "max" -> "AloftRt::math_max(&(" + a0 + "), &(" + a1 + "))";
+            case "clamp" -> "AloftRt::math_clamp(&(" + a0 + "), &(" + a1 + "), &(" + a2 + "))";
+            case "pow" -> "AloftRt::math_pow(&(" + a0 + "), &(" + a1 + "))";
+            case "sqrt" -> "AloftRt::math_sqrt(&(" + a0 + "))";
+            case "cbrt" -> "AloftRt::math_cbrt(&(" + a0 + "))";
+            case "hypot" -> "AloftRt::math_hypot(&(" + a0 + "), &(" + a1 + "))";
+            case "sin" -> "AloftRt::math_sin(&(" + a0 + "))";
+            case "cos" -> "AloftRt::math_cos(&(" + a0 + "))";
+            case "tan" -> "AloftRt::math_tan(&(" + a0 + "))";
+            case "asin" -> "AloftRt::math_asin(&(" + a0 + "))";
+            case "acos" -> "AloftRt::math_acos(&(" + a0 + "))";
+            case "atan" -> "AloftRt::math_atan(&(" + a0 + "))";
+            case "atan2" -> "AloftRt::math_atan2(&(" + a0 + "), &(" + a1 + "))";
+            case "log" -> "AloftRt::math_log(&(" + a0 + "))";
+            case "log10" -> "AloftRt::math_log10(&(" + a0 + "))";
+            case "log2" -> "AloftRt::math_log2(&(" + a0 + "))";
+            case "exp" -> "AloftRt::math_exp(&(" + a0 + "))";
+            case "random" -> "AloftRt::math_random()";
+            case "randomInt" -> "AloftRt::math_random_int(&(" + a0 + "), &(" + a1 + "))";
+            case "lerp" -> "AloftRt::math_lerp(&(" + a0 + "), &(" + a1 + "), &(" + a2 + "))";
+            case "toRadians" -> "AloftRt::math_to_radians(&(" + a0 + "))";
+            case "toDegrees" -> "AloftRt::math_to_degrees(&(" + a0 + "))";
+            default -> null;
+        };
+    }
+
+    private static String emitRustNativeCall(String fn, List<String> args, Mode mode) {
+        String a0 = args.size() > 0 ? args.get(0) : "Value::Null";
+        String a1 = args.size() > 1 ? args.get(1) : "Value::Null";
+        String a2 = args.size() > 2 ? args.get(2) : "Value::Null";
+        if (mode == Mode.FRONTEND_UPDATE) {
+            switch (fn) {
+                case "mount":
+                    if (args.size() == 1) return "{ ctx.mount(\"#aloft-app\", &AloftRt::to_string(&(" + a0 + "))); Value::Null }";
+                    if (args.size() >= 2) return "{ ctx.mount(&AloftRt::to_string(&(" + a0 + ")), &AloftRt::to_string(&(" + a1 + "))); Value::Null }";
+                    break;
+                case "unmount":
+                    return "{ ctx.unmount(&AloftRt::to_string(&(" + a0 + "))); Value::Null }";
+                case "setSlot":
+                    return "{ ctx.set_slot(&AloftRt::to_string(&(" + a0 + ")), &AloftRt::to_string(&(" + a1 + "))); Value::Null }";
+                case "clearSlot":
+                    return "{ ctx.clear_slot(&AloftRt::to_string(&(" + a0 + "))); Value::Null }";
+                case "show":
+                    return "{ ctx.show(&AloftRt::to_string(&(" + a0 + "))); Value::Null }";
+                case "hide":
+                    return "{ ctx.hide(&AloftRt::to_string(&(" + a0 + "))); Value::Null }";
+                case "toggle":
+                    return "{ ctx.toggle(&AloftRt::to_string(&(" + a0 + "))); Value::Null }";
+                case "setTitle":
+                    return "{ ctx.set_title(&AloftRt::to_string(&(" + a0 + "))); Value::Null }";
+                case "toast":
+                    return "{ ctx.toast(\"\", &AloftRt::to_string(&(" + a0 + ")), " + (args.size() > 1 ? "&AloftRt::to_string(&(" + a1 + "))" : "\"info\"") + "); Value::Null }";
+                case "notify":
+                    return "{ ctx.toast(&AloftRt::to_string(&(" + a0 + ")), &AloftRt::to_string(&(" + a1 + ")), " + (args.size() > 2 ? "&AloftRt::to_string(&(" + a2 + "))" : "\"info\"") + "); Value::Null }";
+                case "setState":
+                    return "{ ctx.state.set(&AloftRt::to_string(&(" + a0 + ")), " + a1 + "); Value::Null }";
+                case "getState":
+                    return "ctx.state.get(&AloftRt::to_string(&(" + a0 + ")))";
+                case "navigate", "redirect":
+                    return "{ ctx.navigate(&AloftRt::to_string(&(" + a0 + "))); Value::Null }";
+                default:
+                    break;
+            }
+        }
+        return switch (fn) {
+            case "len" -> "json!(AloftRt::len(&(" + a0 + ")))";
+            case "str" -> "Value::String(AloftRt::to_string(&(" + a0 + ")))";
+            case "trim" -> "AloftRt::trim(&(" + a0 + "))";
+            case "lower" -> "AloftRt::lower(&(" + a0 + "))";
+            case "upper" -> "AloftRt::upper(&(" + a0 + "))";
+            case "replace" -> "AloftRt::replace(&(" + a0 + "), &(" + a1 + "), &(" + a2 + "))";
+            case "split" -> "AloftRt::split(&(" + a0 + "), &(" + a1 + "))";
+            case "join" -> "AloftRt::join(&(" + a0 + "), &(" + a1 + "))";
+            case "startsWith" -> "AloftRt::starts_with(&(" + a0 + "), &(" + a1 + "))";
+            case "endsWith" -> "AloftRt::ends_with(&(" + a0 + "), &(" + a1 + "))";
+            case "contains" -> "json!(AloftRt::contains(&(" + a0 + "), &(" + a1 + ")))";
+            case "substr" -> args.size() >= 3
+                    ? "AloftRt::substr(&(" + a0 + "), &(" + a1 + "), Some(&(" + a2 + ")))"
+                    : "AloftRt::substr(&(" + a0 + "), &(" + a1 + "), None)";
+            case "indexOf" -> "AloftRt::index_of(&(" + a0 + "), &(" + a1 + "))";
+            case "parseInt" -> "AloftRt::parse_int(&(" + a0 + "))";
+            case "parseFloat" -> "AloftRt::parse_float(&(" + a0 + "))";
+            case "toFixed" -> "AloftRt::to_fixed(&(" + a0 + "), &(" + a1 + "))";
+            case "push" -> "AloftRt::push(&(" + a0 + "), " + a1 + ")";
+            case "pop" -> "AloftRt::pop(&(" + a0 + "))";
+            case "slice" -> args.size() >= 3
+                    ? "AloftRt::slice(&(" + a0 + "), &(" + a1 + "), Some(&(" + a2 + ")))"
+                    : "AloftRt::slice(&(" + a0 + "), &(" + a1 + "), None)";
+            case "keys" -> "AloftRt::keys(&(" + a0 + "))";
+            case "values" -> "AloftRt::values(&(" + a0 + "))";
+            case "merge" -> "AloftRt::merge(&(" + a0 + "), &(" + a1 + "))";
+            case "range" -> "AloftRt::range(&(" + a0 + "), &(" + a1 + "))";
+            case "reverse" -> "AloftRt::reverse(&(" + a0 + "))";
+            case "sort" -> "AloftRt::sort(&(" + a0 + "))";
+            case "jsonEncode" -> "AloftRt::json_encode(&(" + a0 + "))";
+            case "jsonDecode" -> "AloftRt::json_decode(&(" + a0 + "))";
+            case "now" -> "AloftRt::now()";
+            case "isoNow" -> "AloftRt::iso_now()";
+            case "log", "print" -> "AloftRt::log(&(" + a0 + "))";
+            default -> null;
+        };
     }
 
     private static String emitCapabilityCall(

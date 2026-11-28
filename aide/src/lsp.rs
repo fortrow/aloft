@@ -564,22 +564,41 @@ impl LanguageEngine {
             });
         }
 
-        // 7. Structural Aloft keywords
-        for (kw, doc) in [
-            ("component", "Declare a reusable Aloft UI component"),
-            ("mount:", "Root UI element tree for a component"),
-            ("model", "Declare a persistent SQLite/ORM model"),
-            ("theme", "Declare a Radix/OS UI theme configuration"),
-            ("query", "Declare a typed database query"),
-            ("update", "Declare a frontend/backend reactive state update handler"),
-            ("slot", "Declare a named component slot"),
+        // 7. Structural Aloft keywords & native built-in functions (UI mount/slots, state, stdlib)
+        for (kw, ins, det, doc, kind) in [
+            ("component", "component", "Aloft Keyword", "Declare a reusable Aloft UI component", CompletionKind::Keyword),
+            ("mount:", "mount:", "Aloft Keyword", "Root UI element tree for a component", CompletionKind::Keyword),
+            ("model", "model", "Aloft Keyword", "Declare a persistent SQLite/ORM model", CompletionKind::Keyword),
+            ("theme", "theme", "Aloft Keyword", "Declare a Radix/OS UI theme configuration", CompletionKind::Keyword),
+            ("query", "query", "Aloft Keyword", "Declare a typed database query", CompletionKind::Keyword),
+            ("update", "update", "Aloft Keyword", "Declare a frontend/backend reactive state update handler", CompletionKind::Keyword),
+            ("slot", "slot", "Aloft Keyword", "Declare a named component slot", CompletionKind::Keyword),
+            ("mount", "mount(\"#target\", \"ComponentName\")", "Native UI Function", "Dynamically replace a mounted component inside a page or container", CompletionKind::Method),
+            ("unmount", "unmount(\"#target\")", "Native UI Function", "Clear/unmount a dynamically mounted component target", CompletionKind::Method),
+            ("setSlot", "setSlot(\"header\", \"Content\")", "Native Slot Function", "Dynamically update a named component/layout slot", CompletionKind::Method),
+            ("clearSlot", "clearSlot(\"header\")", "Native Slot Function", "Clear a named slot's rendered content", CompletionKind::Method),
+            ("show", "show(\"#elementId\")", "Native UI Function", "Make a hidden element visible", CompletionKind::Method),
+            ("hide", "hide(\"#elementId\")", "Native UI Function", "Hide an element by ID", CompletionKind::Method),
+            ("toggle", "toggle(\"#elementId\")", "Native UI Function", "Toggle visibility of an element by ID", CompletionKind::Method),
+            ("toast", "toast(\"Saved!\", \"success\")", "Native UI Function", "Display a transient UI toast notification", CompletionKind::Method),
+            ("notify", "notify(\"Title\", \"Message\", \"info\")", "Native UI Function", "Display a titled notification toast", CompletionKind::Method),
+            ("setTitle", "setTitle(\"New Title\")", "Native UI Function", "Update the browser tab or native window title", CompletionKind::Method),
+            ("setState", "setState(\"key\", value)", "Native State Function", "Set a reactive state key", CompletionKind::Method),
+            ("getState", "getState(\"key\")", "Native State Function", "Read a reactive state key", CompletionKind::Method),
+            ("redirect", "redirect(\"/path\")", "Native Router Function", "Navigate to another route path", CompletionKind::Method),
+            ("len", "len(value)", "Native Stdlib", "Return length of string, array, or object", CompletionKind::Method),
+            ("toFixed", "toFixed(value, 2)", "Native Stdlib", "Format a number with fixed decimal digits", CompletionKind::Method),
+            ("jsonEncode", "jsonEncode(value)", "Native Stdlib", "Serialize a value to JSON string", CompletionKind::Method),
+            ("jsonDecode", "jsonDecode(str)", "Native Stdlib", "Parse a JSON string into an object/array", CompletionKind::Method),
+            ("now", "now()", "Native Stdlib", "Current Unix timestamp in milliseconds", CompletionKind::Method),
+            ("isoNow", "isoNow()", "Native Stdlib", "Current UTC ISO-8601 timestamp string", CompletionKind::Method),
         ] {
             out.push(CompletionItem {
                 label: kw.into(),
-                insert_text: kw.into(),
-                detail: "Aloft Keyword".into(),
+                insert_text: ins.into(),
+                detail: det.into(),
                 documentation: doc.into(),
-                kind: CompletionKind::Keyword,
+                kind,
             });
         }
     }
@@ -767,6 +786,43 @@ fn builtin_module_method_spec(owner: &str, method: &str) -> Option<(&'static str
 }
 
 pub const BUILTIN_MODULES_CATALOG: &[BuiltinModuleSpec] = &[
+    BuiltinModuleSpec {
+        class_name: "Math",
+        package: "aloft/native",
+        capability_id: "math",
+        summary: "Universal built-in Math library compiled natively to Java, JavaScript, and Rust",
+        methods: &[
+            ("PI", "Math.PI", "PI", "Ratio of a circle's circumference to its diameter (3.14159...)"),
+            ("E", "Math.E", "E", "Euler's number (2.71828...)"),
+            ("TAU", "Math.TAU", "TAU", "Full circle constant (2 * PI)"),
+            ("abs", "Math.abs(x)", "abs(x)", "Absolute value"),
+            ("floor", "Math.floor(x)", "floor(x)", "Largest integer <= x"),
+            ("ceil", "Math.ceil(x)", "ceil(x)", "Smallest integer >= x"),
+            ("round", "Math.round(x)", "round(x)", "Round to nearest integer"),
+            ("trunc", "Math.trunc(x)", "trunc(x)", "Truncate fractional digits toward zero"),
+            ("sign", "Math.sign(x)", "sign(x)", "Sign of x (-1, 0, or 1)"),
+            ("min", "Math.min(a, b)", "min(a, b)", "Smaller of two numbers"),
+            ("max", "Math.max(a, b)", "max(a, b)", "Larger of two numbers"),
+            ("clamp", "Math.clamp(x, min, max)", "clamp(x, 0, 100)", "Clamp x inclusively between min and max"),
+            ("pow", "Math.pow(base, exp)", "pow(2, 8)", "Raise base to exponent power"),
+            ("sqrt", "Math.sqrt(x)", "sqrt(x)", "Square root"),
+            ("cbrt", "Math.cbrt(x)", "cbrt(x)", "Cube root"),
+            ("hypot", "Math.hypot(a, b)", "hypot(a, b)", "Euclidean hypotenuse sqrt(a^2 + b^2)"),
+            ("sin", "Math.sin(x)", "sin(x)", "Sine (radians)"),
+            ("cos", "Math.cos(x)", "cos(x)", "Cosine (radians)"),
+            ("tan", "Math.tan(x)", "tan(x)", "Tangent (radians)"),
+            ("atan2", "Math.atan2(y, x)", "atan2(y, x)", "Two-argument arctangent (radians)"),
+            ("log", "Math.log(x)", "log(x)", "Natural logarithm (base e)"),
+            ("log10", "Math.log10(x)", "log10(x)", "Base-10 logarithm"),
+            ("log2", "Math.log2(x)", "log2(x)", "Base-2 logarithm"),
+            ("exp", "Math.exp(x)", "exp(x)", "Exponential e^x"),
+            ("random", "Math.random()", "random()", "Pseudo-random float in [0, 1)"),
+            ("randomInt", "Math.randomInt(min, max)", "randomInt(1, 100)", "Pseudo-random integer in [min, max]"),
+            ("lerp", "Math.lerp(a, b, t)", "lerp(0, 100, 0.5)", "Linear interpolation a + (b - a) * t"),
+            ("toRadians", "Math.toRadians(deg)", "toRadians(180)", "Convert degrees to radians"),
+            ("toDegrees", "Math.toDegrees(rad)", "toDegrees(Math.PI)", "Convert radians to degrees"),
+        ],
+    },
     BuiltinModuleSpec {
         class_name: "WebSockets",
         package: "@extendedweb/websockets",

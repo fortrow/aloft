@@ -29,7 +29,7 @@
 - **Reactive SPA + State Protocol (`/state`)**:
   - `mount()` for component replacement (inside both components and pages) and `goto` / `<Link>` for client-side page transitions.
   - Minimal web-only `localStorage` HTML view caching with SHA-256 content hashes.
-  - Per-session static model variables (e.g. `::name` on `User`) with zero redundant fetches and first-class change listeners (`on User::name(next, prev) { ... }`).
+  - Session-linked static model variables (`::var`, e.g. `*::name` on `User`) with zero redundant fetches and native automatic re-rendering everywhere `${User::name}` is referenced (no per-component boilerplate listeners).
   - Reactive templates (`${User::name}`), conditional visibility (`show` / `visibleIf`), and list rendering (`repeat` / `forEach` + `as`) across Web and Rust native runtimes.
   - Built-in `through` route middleware (`auth`, `guest`, `admin`, `role:<name>`, and custom module middleware) with HttpOnly `aloft_session` cookies, `login(user)`, and `logout()`.
 - **23 Built-In `@extendedweb/*` Modules & Module SDK**:
@@ -62,9 +62,9 @@ theme AppTheme {
 
 model User {
     id int
-    *::name string
-    *email string
-    (password) string
+    *::name string      // * = required, :: = session-linked static variable
+    *email string       // * = required
+    (password) string   // (var_name) = private / hidden from clients & JSON
     role string = "member"
 }
 
@@ -72,14 +72,11 @@ component AccountHeader {
     mount: Navbar(
         brand: 'Aloft Portal',
         end: Row(children: [
+            // ${User::name} syncs automatically across views & tabs via the session — no per-component listener needed
             Text(text: 'Signed in as ${User::name}'),
-            Button(text: 'Sign Out', onClick: signOut)
+            Button(text: 'Sign Out', onClick: 'signOut')
         ])
     )
-
-    on User::name(next, prev) {
-        // Fires automatically across tabs when User::name changes
-    }
 
     update signOut() {
         logout();

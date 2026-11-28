@@ -336,6 +336,17 @@ public final class JavaAstEmitter {
             return "new " + cls + "(" + String.join(", ", args) + ")";
         }
         if (ctx instanceof AloftParser.MemberExprContext m) {
+            if (m.expression() instanceof AloftParser.PrimaryExprContext pe
+                    && __.isset(pe.primary().var_name())
+                    && "Math".equals(pe.primary().var_name().getText())
+                    && !locals.contains("Math") && !memberFields.contains("Math")) {
+                return switch (m.var_name().getText()) {
+                    case "PI" -> "AloftRt.PI";
+                    case "E" -> "AloftRt.E";
+                    case "TAU" -> "AloftRt.TAU";
+                    default -> "null";
+                };
+            }
             String target = emitExpr(m.expression(), mode, locals, memberFields);
             String prop = m.var_name().getText();
             if ("this".equals(target) && (mode == Mode.FRONTEND_UPDATE || mode == Mode.BACKEND_SERVER)) {
@@ -349,27 +360,20 @@ public final class JavaAstEmitter {
         if (ctx instanceof AloftParser.CallExprContext c) {
             List<String> args = emitArgs(c.arg_list(), mode, locals, memberFields);
             if (c.expression() instanceof AloftParser.MemberExprContext m) {
+                if (m.expression() instanceof AloftParser.PrimaryExprContext pe
+                        && __.isset(pe.primary().var_name())
+                        && "Math".equals(pe.primary().var_name().getText())
+                        && !locals.contains("Math") && !memberFields.contains("Math")) {
+                    String mathCall = emitMathCall(m.var_name().getText(), args);
+                    if (mathCall != null) return mathCall;
+                }
                 String obj = emitExpr(m.expression(), mode, locals, memberFields);
                 String method = m.var_name().getText();
                 return emitMethodCall(obj, method, args);
             }
             String callee = emitExpr(c.expression(), mode, locals, memberFields);
-            if (mode == Mode.BACKEND_SERVER && "mount".equals(callee)) {
-                if (args.size() == 1) {
-                    return "state.queueMount(\"#aloft-app\", AloftRt.str(" + args.get(0) + "))";
-                } else if (args.size() >= 2) {
-                    return "state.queueMount(AloftRt.str(" + args.get(0) + "), AloftRt.str(" + args.get(1) + "))";
-                }
-            }
-            if (mode == Mode.BACKEND_SERVER && "navigate".equals(callee) && !args.isEmpty()) {
-                return "state.queueNavigate(AloftRt.str(" + args.get(0) + "))";
-            }
-            if (mode == Mode.BACKEND_SERVER && "login".equals(callee) && !args.isEmpty()) {
-                return "state.queueLogin(" + args.get(0) + ")";
-            }
-            if (mode == Mode.BACKEND_SERVER && "logout".equals(callee)) {
-                return "state.queueLogout()";
-            }
+            String nativeCall = emitNativeCall(callee, args, mode);
+            if (nativeCall != null) return nativeCall;
             return callee + "(" + String.join(", ", args) + ")";
         }
         if (ctx instanceof AloftParser.AdditiveExprContext a) {
@@ -433,6 +437,128 @@ public final class JavaAstEmitter {
                     + emitExpr(t.expression(2), mode, locals, memberFields) + ")";
         }
         return "null";
+    }
+
+    private static String emitMathCall(String fn, List<String> args) {
+        String a0 = args.size() > 0 ? args.get(0) : "0";
+        String a1 = args.size() > 1 ? args.get(1) : "0";
+        String a2 = args.size() > 2 ? args.get(2) : "0";
+        return switch (fn) {
+            case "abs" -> "AloftRt.mathAbs(" + a0 + ")";
+            case "floor" -> "AloftRt.mathFloor(" + a0 + ")";
+            case "ceil" -> "AloftRt.mathCeil(" + a0 + ")";
+            case "round" -> "AloftRt.mathRound(" + a0 + ")";
+            case "trunc" -> "AloftRt.mathTrunc(" + a0 + ")";
+            case "sign" -> "AloftRt.mathSign(" + a0 + ")";
+            case "min" -> "AloftRt.mathMin(" + a0 + ", " + a1 + ")";
+            case "max" -> "AloftRt.mathMax(" + a0 + ", " + a1 + ")";
+            case "clamp" -> "AloftRt.mathClamp(" + a0 + ", " + a1 + ", " + a2 + ")";
+            case "pow" -> "AloftRt.mathPow(" + a0 + ", " + a1 + ")";
+            case "sqrt" -> "AloftRt.mathSqrt(" + a0 + ")";
+            case "cbrt" -> "AloftRt.mathCbrt(" + a0 + ")";
+            case "hypot" -> "AloftRt.mathHypot(" + a0 + ", " + a1 + ")";
+            case "sin" -> "AloftRt.mathSin(" + a0 + ")";
+            case "cos" -> "AloftRt.mathCos(" + a0 + ")";
+            case "tan" -> "AloftRt.mathTan(" + a0 + ")";
+            case "asin" -> "AloftRt.mathAsin(" + a0 + ")";
+            case "acos" -> "AloftRt.mathAcos(" + a0 + ")";
+            case "atan" -> "AloftRt.mathAtan(" + a0 + ")";
+            case "atan2" -> "AloftRt.mathAtan2(" + a0 + ", " + a1 + ")";
+            case "log" -> "AloftRt.mathLog(" + a0 + ")";
+            case "log10" -> "AloftRt.mathLog10(" + a0 + ")";
+            case "log2" -> "AloftRt.mathLog2(" + a0 + ")";
+            case "exp" -> "AloftRt.mathExp(" + a0 + ")";
+            case "random" -> "AloftRt.mathRandom()";
+            case "randomInt" -> "AloftRt.mathRandomInt(" + a0 + ", " + a1 + ")";
+            case "lerp" -> "AloftRt.mathLerp(" + a0 + ", " + a1 + ", " + a2 + ")";
+            case "toRadians" -> "AloftRt.mathToRadians(" + a0 + ")";
+            case "toDegrees" -> "AloftRt.mathToDegrees(" + a0 + ")";
+            default -> null;
+        };
+    }
+
+    private static String emitNativeCall(String callee, List<String> args, Mode mode) {
+        String a0 = args.size() > 0 ? args.get(0) : "null";
+        String a1 = args.size() > 1 ? args.get(1) : "null";
+        String a2 = args.size() > 2 ? args.get(2) : "null";
+        boolean hasState = (mode == Mode.BACKEND_SERVER || mode == Mode.FRONTEND_UPDATE);
+        if (hasState) {
+            switch (callee) {
+                case "mount":
+                    if (args.size() == 1) return "state.queueMount(\"#aloft-app\", AloftRt.str(" + a0 + "))";
+                    if (args.size() >= 2) return "state.queueMount(AloftRt.str(" + a0 + "), AloftRt.str(" + a1 + "))";
+                    break;
+                case "unmount":
+                    return "state.queueUnmount(AloftRt.str(" + a0 + "))";
+                case "setSlot":
+                    return "state.queueSlot(AloftRt.str(" + a0 + "), " + a1 + ")";
+                case "clearSlot":
+                    return "state.queueClearSlot(AloftRt.str(" + a0 + "))";
+                case "show":
+                    return "AloftRt.setProp(dom.get(AloftRt.str(" + a0 + ")), \"hidden\", false)";
+                case "hide":
+                    return "AloftRt.setProp(dom.get(AloftRt.str(" + a0 + ")), \"hidden\", true)";
+                case "toggle":
+                    return "AloftRt.setProp(dom.get(AloftRt.str(" + a0 + ")), \"hidden\", !AloftRt.truthy(AloftRt.prop(dom.get(AloftRt.str(" + a0 + ")), \"hidden\")))";
+                case "setTitle":
+                    return "state.queueTitle(AloftRt.str(" + a0 + "))";
+                case "toast":
+                    return "state.queueToast(\"\", AloftRt.str(" + a0 + "), " + (args.size() > 1 ? "AloftRt.str(" + a1 + ")" : "\"info\"") + ")";
+                case "notify":
+                    return "state.queueToast(AloftRt.str(" + a0 + "), AloftRt.str(" + a1 + "), " + (args.size() > 2 ? "AloftRt.str(" + a2 + ")" : "\"info\"") + ")";
+                case "setState":
+                    return "state.set(AloftRt.str(" + a0 + "), " + a1 + ")";
+                case "getState":
+                    return "state.get(AloftRt.str(" + a0 + "))";
+                case "navigate", "redirect":
+                    if (!args.isEmpty()) return "state.queueNavigate(AloftRt.str(" + a0 + "))";
+                    break;
+                case "login":
+                    if (!args.isEmpty()) return "state.queueLogin(" + a0 + ")";
+                    break;
+                case "logout":
+                    return "state.queueLogout()";
+                default:
+                    break;
+            }
+        }
+        return switch (callee) {
+            case "len" -> "AloftRt.len(" + a0 + ")";
+            case "str" -> "AloftRt.str(" + a0 + ")";
+            case "trim" -> "AloftRt.trim(" + a0 + ")";
+            case "lower" -> "AloftRt.lower(" + a0 + ")";
+            case "upper" -> "AloftRt.upper(" + a0 + ")";
+            case "replace" -> "AloftRt.replace(" + a0 + ", " + a1 + ", " + a2 + ")";
+            case "split" -> "AloftRt.split(" + a0 + ", " + a1 + ")";
+            case "join" -> "AloftRt.join(" + a0 + ", " + a1 + ")";
+            case "startsWith" -> "AloftRt.startsWith(" + a0 + ", " + a1 + ")";
+            case "endsWith" -> "AloftRt.endsWith(" + a0 + ", " + a1 + ")";
+            case "contains" -> "AloftRt.contains(" + a0 + ", " + a1 + ")";
+            case "substr" -> args.size() >= 3
+                    ? "AloftRt.substr(" + a0 + ", " + a1 + ", " + a2 + ")"
+                    : "AloftRt.substr(" + a0 + ", " + a1 + ")";
+            case "indexOf" -> "AloftRt.indexOf(" + a0 + ", " + a1 + ")";
+            case "parseInt" -> "AloftRt.parseIntVal(" + a0 + ")";
+            case "parseFloat" -> "AloftRt.parseFloatVal(" + a0 + ")";
+            case "toFixed" -> "AloftRt.toFixed(" + a0 + ", " + a1 + ")";
+            case "isNaN" -> "AloftRt.isNaNVal(" + a0 + ")";
+            case "isFinite" -> "AloftRt.isFiniteVal(" + a0 + ")";
+            case "push" -> "AloftRt.push(" + a0 + ", " + a1 + ")";
+            case "pop" -> "AloftRt.pop(" + a0 + ")";
+            case "slice" -> "AloftRt.slice(" + a0 + ", " + a1 + ", " + (args.size() > 2 ? a2 : "null") + ")";
+            case "keys" -> "AloftRt.keys(" + a0 + ")";
+            case "values" -> "AloftRt.values(" + a0 + ")";
+            case "merge" -> "AloftRt.merge(" + a0 + ", " + a1 + ")";
+            case "range" -> "AloftRt.range(" + a0 + ", " + a1 + ")";
+            case "reverse" -> "AloftRt.reverse(" + a0 + ")";
+            case "sort" -> "AloftRt.sort(" + a0 + ")";
+            case "jsonEncode" -> "AloftRt.jsonEncode(" + a0 + ")";
+            case "jsonDecode" -> "AloftRt.jsonDecode(" + a0 + ")";
+            case "now" -> "AloftRt.now()";
+            case "isoNow" -> "AloftRt.isoNow()";
+            case "log", "print" -> "AloftRt.log(" + a0 + ")";
+            default -> null;
+        };
     }
 
     private static String emitMethodCall(String obj, String method, List<String> args) {

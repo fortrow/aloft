@@ -44,6 +44,7 @@ import java.util.Set;
 public class ProjectAloftObject extends AloftObject {
 
     private String displayName;
+    private String buildType;
     private String contextPath;
     private String version;
     private String mode;
@@ -98,6 +99,7 @@ public class ProjectAloftObject extends AloftObject {
     @Override
     public void compile(List<AloftParser.SyntaxContext> syntax, CompiledObjectsRegister register) throws CompilerException {
         this.displayName = getName();
+        this.buildType = null;
         this.contextPath = "/";
         this.settingsPath = null;
         this.styleFramework = null;
@@ -149,6 +151,24 @@ public class ProjectAloftObject extends AloftObject {
 
             switch (propName) {
                 case "name" -> this.displayName = requireStringOrIdent(valCtx, container, "name");
+                case "target", "buildType", "build-type" -> {
+                    String rawType = requireStringOrIdent(valCtx, container, propName);
+                    String norm = rawType == null ? "" : rawType.trim().toLowerCase(java.util.Locale.ROOT);
+                    if ("docker".equals(norm)) {
+                        container.e(
+                                "Docker is a rapid deployment export of the Java server build (use `aloft build --targets backend,docker`), not a separate ::project build type.",
+                                CompilerException.ExceptionType.CRITICAL
+                        );
+                    } else if (!Set.of("default", "web", "backend", "desktop", "android", "ios", "mobile").contains(norm)) {
+                        container.e(
+                                "Unknown build type '" + rawType + "' in ::project " + getName()
+                                        + ". Supported build types: web, backend, desktop, android, ios, mobile, default.",
+                                CompilerException.ExceptionType.CRITICAL
+                        );
+                    } else {
+                        this.buildType = norm;
+                    }
+                }
                 case "context" -> this.contextPath = normalizeContext(requirePathOrString(valCtx, container, "context"));
                 case "version" -> this.version = requireStringOrIdent(valCtx, container, "version");
                 case "mode" -> this.mode = requireStringOrIdent(valCtx, container, "mode");
@@ -276,6 +296,10 @@ public class ProjectAloftObject extends AloftObject {
     }
 
     public String getDisplayName() { return displayName; }
+    public String getBuildType() { return buildType; }
+    public String getNormalizedBuildType() {
+        return (buildType == null || buildType.isBlank()) ? "default" : buildType.trim().toLowerCase(java.util.Locale.ROOT);
+    }
     public String getContextPath() { return contextPath; }
     public String getVersion() { return version; }
     public String getMode() { return mode; }

@@ -364,4 +364,146 @@ public class ProductionReadinessAndNativeCapsTest {
         assertEquals("X-Custom-CSRF", pub.getCsrfHeaderName());
         assertEquals(Set.of("/webhooks/*"), pub.getCsrfExemptPaths());
     }
+
+    @Test
+    void compilesNativeMathSlotsMountAndSeparateProjectsPerBuildType(@TempDir Path tmp) throws Exception {
+        // 1. Verify AloftRt Math & stdlib parity in Java
+        assertEquals(10.0, io.extendedweb.aloft.bridge.AloftRt.mathClamp(25, 0, 10));
+        assertEquals(50.0, io.extendedweb.aloft.bridge.AloftRt.mathLerp(0, 100, 0.5));
+        assertEquals(5.0, io.extendedweb.aloft.bridge.AloftRt.mathHypot(3, 4));
+        assertEquals("3.14", io.extendedweb.aloft.bridge.AloftRt.toFixed(io.extendedweb.aloft.bridge.AloftRt.PI, 2));
+        assertEquals(List.of("a", "b", "c"), io.extendedweb.aloft.bridge.AloftRt.split("a,b,c", ","));
+        assertEquals(List.of(1L, 2L, 3L), io.extendedweb.aloft.bridge.AloftRt.range(1, 4));
+
+        // 2. Separate ::project per build type (web, desktop, mobile) + native functions in .aloft
+        Path srcDir = tmp.resolve("multi-src");
+        Files.createDirectories(srcDir);
+
+        Files.writeString(srcDir.resolve("WebRoutes.aloft"), """
+                source ./WebPage.aloft
+                ::routes webRoutes {
+                    WebPage: /
+                }
+                """, StandardCharsets.UTF_8);
+
+        Files.writeString(srcDir.resolve("MobileRoutes.aloft"), """
+                source ./MobilePage.aloft
+                ::routes mobileRoutes {
+                    MobilePage: /
+                }
+                """, StandardCharsets.UTF_8);
+
+        Files.writeString(srcDir.resolve("WebPage.aloft"), """
+                source ./CalcView.aloft
+                ::page WebPage {
+                    title: "Web Portal"
+                    child: CalcView()
+                }
+                """, StandardCharsets.UTF_8);
+
+        Files.writeString(srcDir.resolve("MobilePage.aloft"), """
+                source ./CalcView.aloft
+                ::page MobilePage {
+                    title: "Mobile App"
+                    child: CalcView()
+                }
+                """, StandardCharsets.UTF_8);
+
+        Files.writeString(srcDir.resolve("CalcView.aloft"), """
+                component CalcView {
+                    var score = 0
+                    mount: Column(children: [
+                        Header(text: "Native Functions"),
+                        Button(id: "goBtn", text: "Compute", onClick: "compute")
+                    ])
+                    update compute() {
+                        var bounded = Math.clamp(120, 0, 100)
+                        var diag = Math.hypot(3, 4)
+                        var circ = Math.PI * 2
+                        mount("#panel", "DetailsView")
+                        setSlot("toolbar", "Active")
+                        clearSlot("footer")
+                        show("#banner")
+                        hide("#spinner")
+                        toast("Computed", "success")
+                        setTitle("Result " + toFixed(diag, 1))
+                        this.score = Math.round(bounded + diag + circ)
+                    }
+                }
+                """, StandardCharsets.UTF_8);
+
+        Files.writeString(srcDir.resolve("WebProject.aloft"), """
+                source ./WebRoutes.aloft
+                ::project WebPortal {
+                    target: web
+                    name: "Acme Web Portal"
+                    version: "1.0.0"
+                    routes: webRoutes
+                }
+                """, StandardCharsets.UTF_8);
+
+        Files.writeString(srcDir.resolve("DesktopProject.aloft"), """
+                source ./WebRoutes.aloft
+                ::project DesktopStudio {
+                    target: desktop
+                    name: "Acme Desktop Studio"
+                    version: "1.0.0"
+                    routes: webRoutes
+                }
+                """, StandardCharsets.UTF_8);
+
+        Files.writeString(srcDir.resolve("MobileProject.aloft"), """
+                source ./MobileRoutes.aloft
+                ::project MobileApp {
+                    target: mobile
+                    name: "Acme Mobile"
+                    version: "1.0.0"
+                    routes: mobileRoutes
+                }
+                """, StandardCharsets.UTF_8);
+
+        Path distOut = tmp.resolve("multi-dist");
+        var report = io.extendedweb.aloft.server.compiler.codegen.AloftBuildOrchestrator.build(
+                null, srcDir.toString(), List.of("web", "backend", "docker", "desktop", "android", "ios"), distOut.toString(), false);
+        assertTrue(report.isSuccess(), "Multi-project build failed: " + report.getErrors());
+
+        // Verify Docker rapid-deploy export wraps the Java server app and includes deploy.sh
+        assertTrue(Files.exists(distOut.resolve("docker/Dockerfile")));
+        assertTrue(Files.exists(distOut.resolve("docker/deploy.sh")));
+
+        // Verify separate native projects were emitted with their own display names!
+        String desktopLib = Files.readString(distOut.resolve("native-desktop/src/lib.rs"));
+        assertTrue(desktopLib.contains("Acme Desktop Studio"), desktopLib);
+        String androidLib = Files.readString(distOut.resolve("native-android/src/lib.rs"));
+        assertTrue(androidLib.contains("Acme Mobile"), androidLib);
+        String iosLib = Files.readString(distOut.resolve("native-ios/src/lib.rs"));
+        assertTrue(iosLib.contains("Acme Mobile"), iosLib);
+
+        // Verify Rust AST emitter compiled Math.*, mount, setSlot, clearSlot, show, hide, toast, setTitle, toFixed
+        String calcRs = Files.readString(distOut.resolve("native-desktop/src/ui/calc_view.rs"));
+        assertTrue(calcRs.contains("AloftRt::math_clamp("), calcRs);
+        assertTrue(calcRs.contains("AloftRt::math_hypot("), calcRs);
+        assertTrue(calcRs.contains("AloftRt::PI"), calcRs);
+        assertTrue(calcRs.contains("ctx.mount("), calcRs);
+        assertTrue(calcRs.contains("ctx.set_slot("), calcRs);
+        assertTrue(calcRs.contains("ctx.clear_slot("), calcRs);
+        assertTrue(calcRs.contains("ctx.show("), calcRs);
+        assertTrue(calcRs.contains("ctx.hide("), calcRs);
+        assertTrue(calcRs.contains("ctx.toast("), calcRs);
+        assertTrue(calcRs.contains("ctx.set_title("), calcRs);
+        assertTrue(calcRs.contains("AloftRt::to_fixed("), calcRs);
+
+        // Verify target: docker is rejected cleanly as a ::project buildType
+        Path badDockerSrc = tmp.resolve("bad-docker-src");
+        Files.createDirectories(badDockerSrc);
+        Files.writeString(badDockerSrc.resolve("BadProject.aloft"), """
+                ::project BadDocker {
+                    target: docker
+                    name: "Nope"
+                }
+                """, StandardCharsets.UTF_8);
+        AloftCompiler badCompiler = new AloftCompiler(badDockerSrc.toString(), false);
+        assertTrue(badCompiler.hasErrors());
+        assertTrue(badCompiler.getErrors().stream().anyMatch(e -> e.contains("Docker is a rapid deployment export")));
+    }
 }

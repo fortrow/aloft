@@ -178,4 +178,195 @@ public final class AloftRt {
         }
         return null;
     }
+
+    // =========================================================================
+    // Native Math Library (1:1 parity across Java, JS, and Rust)
+    // =========================================================================
+
+    public static final double PI = Math.PI;
+    public static final double E = Math.E;
+    public static final double TAU = Math.PI * 2.0;
+
+    public static double mathAbs(Object x) { return Math.abs(num(x)); }
+    public static double mathFloor(Object x) { return Math.floor(num(x)); }
+    public static double mathCeil(Object x) { return Math.ceil(num(x)); }
+    public static long mathRound(Object x) { return Math.round(num(x)); }
+    public static double mathTrunc(Object x) { double d = num(x); return d < 0 ? Math.ceil(d) : Math.floor(d); }
+    public static double mathSign(Object x) { return Math.signum(num(x)); }
+    public static double mathMin(Object a, Object b) { return Math.min(num(a), num(b)); }
+    public static double mathMax(Object a, Object b) { return Math.max(num(a), num(b)); }
+    public static double mathClamp(Object x, Object lo, Object hi) { return Math.min(Math.max(num(x), num(lo)), num(hi)); }
+    public static double mathPow(Object base, Object exp) { return Math.pow(num(base), num(exp)); }
+    public static double mathSqrt(Object x) { return Math.sqrt(num(x)); }
+    public static double mathCbrt(Object x) { return Math.cbrt(num(x)); }
+    public static double mathHypot(Object a, Object b) { return Math.hypot(num(a), num(b)); }
+    public static double mathSin(Object x) { return Math.sin(num(x)); }
+    public static double mathCos(Object x) { return Math.cos(num(x)); }
+    public static double mathTan(Object x) { return Math.tan(num(x)); }
+    public static double mathAsin(Object x) { return Math.asin(num(x)); }
+    public static double mathAcos(Object x) { return Math.acos(num(x)); }
+    public static double mathAtan(Object x) { return Math.atan(num(x)); }
+    public static double mathAtan2(Object y, Object x) { return Math.atan2(num(y), num(x)); }
+    public static double mathLog(Object x) { return Math.log(num(x)); }
+    public static double mathLog10(Object x) { return Math.log10(num(x)); }
+    public static double mathLog2(Object x) { return Math.log(num(x)) / Math.log(2.0); }
+    public static double mathExp(Object x) { return Math.exp(num(x)); }
+    public static double mathRandom() { return java.util.concurrent.ThreadLocalRandom.current().nextDouble(); }
+    public static long mathRandomInt(Object min, Object max) {
+        long lo = (long) Math.floor(num(min));
+        long hi = (long) Math.floor(num(max));
+        if (hi <= lo) return lo;
+        return java.util.concurrent.ThreadLocalRandom.current().nextLong(lo, hi + 1);
+    }
+    public static double mathLerp(Object a, Object b, Object t) {
+        double av = num(a), bv = num(b), tv = num(t);
+        return av + (bv - av) * tv;
+    }
+    public static double mathToRadians(Object deg) { return Math.toRadians(num(deg)); }
+    public static double mathToDegrees(Object rad) { return Math.toDegrees(num(rad)); }
+
+    // =========================================================================
+    // Native Parsing, String, Collection, JSON & Time Stdlib
+    // =========================================================================
+
+    public static long parseIntVal(Object v) {
+        if (v instanceof Number n) return n.longValue();
+        try { return Long.parseLong(str(v).trim()); } catch (Exception e) { return (long) num(v); }
+    }
+
+    public static double parseFloatVal(Object v) { return num(v); }
+
+    public static String toFixed(Object v, Object digits) {
+        int d = Math.max(0, Math.min(20, (int) parseIntVal(digits)));
+        return String.format(Locale.ROOT, "%." + d + "f", num(v));
+    }
+
+    public static boolean isNaNVal(Object v) {
+        if (v instanceof Number n) return Double.isNaN(n.doubleValue());
+        try { return Double.isNaN(Double.parseDouble(str(v).trim())); } catch (Exception e) { return true; }
+    }
+
+    public static boolean isFiniteVal(Object v) {
+        if (v instanceof Number n) return Double.isFinite(n.doubleValue());
+        try { return Double.isFinite(Double.parseDouble(str(v).trim())); } catch (Exception e) { return false; }
+    }
+
+    public static String replace(Object s, Object from, Object to) {
+        return str(s).replace(str(from), str(to));
+    }
+
+    public static List<Object> split(Object s, Object delim) {
+        String d = str(delim);
+        if (d.isEmpty()) {
+            List<Object> chars = new ArrayList<>();
+            for (char c : str(s).toCharArray()) chars.add(String.valueOf(c));
+            return chars;
+        }
+        return new ArrayList<>(Arrays.asList(str(s).split(java.util.regex.Pattern.quote(d), -1)));
+    }
+
+    public static String join(Object list, Object delim) {
+        String d = str(delim);
+        if (list instanceof Collection<?> c) {
+            StringBuilder sb = new StringBuilder();
+            boolean first = true;
+            for (Object item : c) {
+                if (!first) sb.append(d);
+                sb.append(str(item));
+                first = false;
+            }
+            return sb.toString();
+        }
+        return str(list);
+    }
+
+    public static boolean startsWith(Object s, Object prefix) { return str(s).startsWith(str(prefix)); }
+    public static boolean endsWith(Object s, Object suffix) { return str(s).endsWith(str(suffix)); }
+    public static int indexOf(Object s, Object sub) { return str(s).indexOf(str(sub)); }
+
+    public static String substr(Object s, Object start) {
+        String text = str(s);
+        int st = Math.max(0, Math.min(text.length(), (int) parseIntVal(start)));
+        return text.substring(st);
+    }
+
+    public static String substr(Object s, Object start, Object length) {
+        String text = str(s);
+        int st = Math.max(0, Math.min(text.length(), (int) parseIntVal(start)));
+        int len = Math.max(0, (int) parseIntVal(length));
+        return text.substring(st, Math.min(text.length(), st + len));
+    }
+
+    @SuppressWarnings("unchecked")
+    public static List<Object> push(Object arr, Object item) {
+        List<Object> list = (arr instanceof List<?> l) ? (List<Object>) l : new ArrayList<>();
+        list.add(item);
+        return list;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static Object pop(Object arr) {
+        if (arr instanceof List<?> l && !l.isEmpty()) {
+            return ((List<Object>) l).remove(l.size() - 1);
+        }
+        return null;
+    }
+
+    public static List<Object> slice(Object arr, Object start, Object end) {
+        if (!(arr instanceof List<?> l)) return new ArrayList<>();
+        int size = l.size();
+        int s = Math.max(0, Math.min(size, (int) parseIntVal(start)));
+        int e = end == null ? size : Math.max(s, Math.min(size, (int) parseIntVal(end)));
+        return new ArrayList<>(l.subList(s, e));
+    }
+
+    public static List<Object> keys(Object obj) {
+        if (obj instanceof Map<?, ?> m) return new ArrayList<>(m.keySet());
+        return new ArrayList<>();
+    }
+
+    public static List<Object> values(Object obj) {
+        if (obj instanceof Map<?, ?> m) return new ArrayList<>(m.values());
+        return new ArrayList<>();
+    }
+
+    public static Map<String, Object> merge(Object a, Object b) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (a instanceof Map<?, ?> ma) ma.forEach((k, v) -> out.put(String.valueOf(k), v));
+        if (b instanceof Map<?, ?> mb) mb.forEach((k, v) -> out.put(String.valueOf(k), v));
+        return out;
+    }
+
+    public static List<Object> range(Object start, Object end) {
+        long s = parseIntVal(start);
+        long e = parseIntVal(end);
+        List<Object> out = new ArrayList<>();
+        for (long i = s; i < e && out.size() < 100_000; i++) out.add(i);
+        return out;
+    }
+
+    public static List<Object> reverse(Object arr) {
+        if (!(arr instanceof List<?> l)) return new ArrayList<>();
+        List<Object> copy = new ArrayList<>(l);
+        java.util.Collections.reverse(copy);
+        return copy;
+    }
+
+    public static List<Object> sort(Object arr) {
+        if (!(arr instanceof List<?> l)) return new ArrayList<>();
+        List<Object> copy = new ArrayList<>(l);
+        copy.sort((x, y) -> {
+            if (x instanceof Number nx && y instanceof Number ny) {
+                return Double.compare(nx.doubleValue(), ny.doubleValue());
+            }
+            return str(x).compareTo(str(y));
+        });
+        return copy;
+    }
+
+    public static String jsonEncode(Object v) { return AloftJson.stringify(v); }
+    public static Object jsonDecode(Object s) { return AloftJson.parse(str(s)); }
+    public static long now() { return System.currentTimeMillis(); }
+    public static String isoNow() { return java.time.Instant.now().toString(); }
+    public static Object log(Object v) { System.out.println("[Aloft] " + str(v)); return v; }
 }

@@ -78,9 +78,9 @@ model User {
 ```
 
 Notice the three Aloft field modifiers on `User`:
-- **`*`** (`*email`, `*::name`) — Marks a field as **required** (`NOT NULL`).
-- **`::name`** — A **static session variable**. Once a user logs in, `User::name` is cached automatically for their session, rendered directly in `${User::name}` templates, and pushed live across browser tabs whenever it changes.
-- **`(password)`** — Wrapped in parentheses to mark it **hidden**. Aloft never serializes `(password)` in API responses or JSON output.
+- **`*`** (`*email`, `*::name`) — **Required** (`NOT NULL` constraint).
+- **`(var_name)`** (`(password)`) — **Private / hidden**. Kept strictly server-side and never serialized to clients or JSON responses.
+- **`::`** (`::name`, `*::name`) — **Static** (session-linked). Once a user logs in, `User::name` is bound to their session, cached once with zero redundant fetches, and updated natively everywhere `${User::name}` is referenced — without writing listeners in each component.
 
 Create `src/TaskModel.aloft`:
 
@@ -185,21 +185,24 @@ component BoardComponent {
             this.notice = "Please enter a task title first."
             return
         }
-        this.notice = "Added: " + title
+        // Invoke the backend ::callable directly over Aloft's typed RPC transport
+        var result = addTask(title)
+        if (!result.ok) {
+            this.notice = result.error
+            return
+        }
+        this.notice = "Added: " + result.title
         #newTaskInput.value = ""
-    }
-
-    on User::name(next, prev) {
-        this.notice = "Welcome, " + next + "!"
     }
 }
 ```
 
 ### What Just Happened?
-- `#newTaskInput.value` reads/writes the element with `id: "newTaskInput"` across **both** Web DOM and Native Rust!
+- `addTask(title)` invokes your backend **`::callable`** in `src/TaskApi.aloft` directly from the frontend `update` handler — Aloft compiles the RPC transport for Web and Native Rust automatically.
+- `#newTaskInput.value` reads/writes the element with `id: "newTaskInput"` across **both** Web DOM and Native Rust.
 - `show: "notice"` hides the helper message automatically whenever `notice` is empty.
 - `repeat: "tasks", as: "item"` renders a row for every object in `this.tasks`.
-- `on User::name(next, prev)` reacts automatically whenever the logged-in user's name updates in any tab.
+- `${User::name}` is bound natively to the user's session-linked static variable — whenever `User::name` changes on the backend, every view referencing `${User::name}` updates automatically across open tabs with **no** per-component listener required.
 
 ---
 

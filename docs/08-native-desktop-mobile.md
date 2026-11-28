@@ -15,6 +15,38 @@ Aloft does **not** wrap your app in Electron, WebViews, or Chromium. Instead, `R
 
 ---
 
+## Separate `::project` per Native Build Type
+
+When your desktop, Android, and iOS builds need different routes, entry pages, window titles, or bundle identifiers, define dedicated `::project` files using `target:` (or `buildType:`):
+
+```aloft
+::project DesktopApp {
+    target: desktop
+    name: "Acme Studio"
+    version: "1.0.0"
+    routes: DesktopRoutes
+    theme: BrandTheme
+    backendUrl: "https://api.acme.example"
+}
+```
+
+```aloft
+::project AndroidApp {
+    target: android
+    name: "Acme Mobile"
+    version: "1.0.0"
+    routes: MobileRoutes
+    theme: BrandTheme
+    backendUrl: "https://api.acme.example"
+}
+```
+
+Supported native targets are `desktop`, `android`, `ios`, and `mobile` (shared fallback for both Android and iOS). When distinct native `::project` declarations exist, `AloftBuildOrchestrator` writes isolated crates (`dist/native-desktop/`, `dist/native-android/`, `dist/native-ios/`). If only one shared `::project` exists, all native targets share `dist/native/`.
+
+> **Reminder:** Docker is **not** a `::project` build type — it is a rapid deployment export of your Java 25 `backend` server app. See **[10 — Security & Production Deployment](10-security-and-production.md)**.
+
+---
+
 ## Compiling `.aloft` Module Calls to Native Rust
 
 Every call to a built-in `@extendedweb/*` module class in `.aloft` compiles automatically inside `RustAstEmitter`:

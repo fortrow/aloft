@@ -25,6 +25,10 @@ pub struct AloftSceneContext {
     pub rpc: AloftRpcClient,
     pub capabilities: AloftCapabilityRegistry,
     pub navigate_target: Rc<std::cell::RefCell<Option<String>>>,
+    pub slots: Rc<std::cell::RefCell<BTreeMap<String, String>>>,
+    pub pending_mounts: Rc<std::cell::RefCell<Vec<(String, String)>>>,
+    pub window_title: Rc<std::cell::RefCell<Option<String>>>,
+    pub toasts: Rc<std::cell::RefCell<Vec<(String, String, String)>>>,
     next_uid: Rc<std::cell::RefCell<u64>>,
 }
 
@@ -37,8 +41,71 @@ impl AloftSceneContext {
             rpc,
             capabilities: AloftCapabilityRegistry::with_builtins(),
             navigate_target: Rc::new(std::cell::RefCell::new(None)),
+            slots: Rc::new(std::cell::RefCell::new(BTreeMap::new())),
+            pending_mounts: Rc::new(std::cell::RefCell::new(Vec::new())),
+            window_title: Rc::new(std::cell::RefCell::new(None)),
+            toasts: Rc::new(std::cell::RefCell::new(Vec::new())),
             next_uid: Rc::new(std::cell::RefCell::new(1)),
         }
+    }
+
+    pub fn mount(&self, target: &str, component: &str) {
+        let tgt = if target.trim().is_empty() { "#aloft-app" } else { target.trim() };
+        self.pending_mounts.borrow_mut().push((tgt.to_string(), component.trim().to_string()));
+        self.dom.mark_dirty();
+    }
+
+    pub fn unmount(&self, target: &str) {
+        let id = target.trim().trim_start_matches('#');
+        self.dom.get(id).borrow_mut().text_content.clear();
+        self.dom.get(id).borrow_mut().hidden = true;
+        self.dom.mark_dirty();
+    }
+
+    pub fn set_slot(&self, slot_name: &str, content: &str) {
+        let key = slot_name.trim().to_string();
+        self.slots.borrow_mut().insert(key.clone(), content.to_string());
+        self.dom.get(&format!("slot-{key}")).borrow_mut().text_content = content.to_string();
+        self.state.set(&format!("slot:{key}"), serde_json::json!(content));
+        self.dom.mark_dirty();
+    }
+
+    pub fn clear_slot(&self, slot_name: &str) {
+        let key = slot_name.trim().to_string();
+        self.slots.borrow_mut().remove(&key);
+        self.dom.get(&format!("slot-{key}")).borrow_mut().text_content.clear();
+        self.state.set(&format!("slot:{key}"), serde_json::Value::Null);
+        self.dom.mark_dirty();
+    }
+
+    pub fn get_slot(&self, slot_name: &str) -> Option<String> {
+        self.slots.borrow().get(slot_name.trim()).cloned()
+    }
+
+    pub fn show(&self, id: &str) {
+        self.dom.get(id.trim_start_matches('#')).borrow_mut().hidden = false;
+        self.dom.mark_dirty();
+    }
+
+    pub fn hide(&self, id: &str) {
+        self.dom.get(id.trim_start_matches('#')).borrow_mut().hidden = true;
+        self.dom.mark_dirty();
+    }
+
+    pub fn toggle(&self, id: &str) {
+        let el = self.dom.get(id.trim_start_matches('#'));
+        let cur = el.borrow().hidden;
+        el.borrow_mut().hidden = !cur;
+        self.dom.mark_dirty();
+    }
+
+    pub fn set_title(&self, title: &str) {
+        *self.window_title.borrow_mut() = Some(title.to_string());
+    }
+
+    pub fn toast(&self, title: &str, message: &str, variant: &str) {
+        self.toasts.borrow_mut().push((title.to_string(), message.to_string(), variant.to_string()));
+        self.dom.mark_dirty();
     }
 
     pub fn handle_deep_link(&self, url: &str) -> Option<String> {

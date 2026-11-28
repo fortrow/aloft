@@ -125,6 +125,11 @@ public final class AloftBuildOrchestrator {
         }
 
         AloftAppIR ir = AloftAppIR.from(compiler);
+        AloftAppIR backendIr = AloftAppIR.from(compiler, "backend");
+        AloftAppIR desktopIr = AloftAppIR.from(compiler, "desktop");
+        AloftAppIR androidIr = AloftAppIR.from(compiler, "android");
+        AloftAppIR iosIr = AloftAppIR.from(compiler, "ios");
+
         BuildConfig bc = ir.getBuildConfig();
         if (appConfig != null && compiler.getConfig() == null) {
             bc = compiler.getProjectObject() != null
@@ -144,27 +149,60 @@ public final class AloftBuildOrchestrator {
             boolean needNative = bc.getDesktop().isEnabled() || bc.getAndroid().isEnabled() || bc.getIos().isEnabled();
 
             if (needBackend) {
-                artifacts.put("backend", new JavaBackendEmitter().emit(ir, outRoot.resolve("backend")));
+                artifacts.put("backend", new JavaBackendEmitter().emit(backendIr, outRoot.resolve("backend")));
             }
+            // Docker is strictly a rapid deployment export of the compiled Java 25 server app
             if (bc.getDocker().isEnabled()) {
-                artifacts.put("docker", new DockerEmitter().emit(ir, outRoot.resolve("docker")));
+                artifacts.put("docker", new DockerEmitter().emit(backendIr, outRoot.resolve("docker")));
             }
             if (needNative) {
-                artifacts.put("native", new RustNativeEmitter().emit(ir, outRoot.resolve("native")));
+                boolean distinctNativeProjects =
+                        !desktopIr.getProjectId().equals(androidIr.getProjectId())
+                                || !desktopIr.getProjectId().equals(iosIr.getProjectId())
+                                || !androidIr.getProjectId().equals(iosIr.getProjectId());
+                if (distinctNativeProjects) {
+                    if (bc.getDesktop().isEnabled()) {
+                        desktopIr.getBuildConfig().getDesktop().setEnabled(true);
+                        desktopIr.getBuildConfig().getAndroid().setEnabled(false);
+                        desktopIr.getBuildConfig().getIos().setEnabled(false);
+                        artifacts.put("native-desktop", new RustNativeEmitter().emit(desktopIr, outRoot.resolve("native-desktop")));
+                    }
+                    if (bc.getAndroid().isEnabled()) {
+                        androidIr.getBuildConfig().getDesktop().setEnabled(false);
+                        androidIr.getBuildConfig().getAndroid().setEnabled(true);
+                        androidIr.getBuildConfig().getIos().setEnabled(false);
+                        artifacts.put("native-android", new RustNativeEmitter().emit(androidIr, outRoot.resolve("native-android")));
+                    }
+                    if (bc.getIos().isEnabled()) {
+                        iosIr.getBuildConfig().getDesktop().setEnabled(false);
+                        iosIr.getBuildConfig().getAndroid().setEnabled(false);
+                        iosIr.getBuildConfig().getIos().setEnabled(true);
+                        artifacts.put("native-ios", new RustNativeEmitter().emit(iosIr, outRoot.resolve("native-ios")));
+                    }
+                } else {
+                    desktopIr.getBuildConfig().getDesktop().setEnabled(bc.getDesktop().isEnabled());
+                    desktopIr.getBuildConfig().getAndroid().setEnabled(bc.getAndroid().isEnabled());
+                    desktopIr.getBuildConfig().getIos().setEnabled(bc.getIos().isEnabled());
+                    artifacts.put("native", new RustNativeEmitter().emit(desktopIr, outRoot.resolve("native")));
+                }
             }
 
             if (runPackaging) {
-                runPackageSteps(ir, bc, outRoot, artifacts, packaged, notes, errors);
+                runPackageSteps(backendIr, bc, outRoot, artifacts, packaged, notes, errors);
             }
 
             // Write build-manifest.json
             Map<String, Object> manifest = new LinkedHashMap<>();
             manifest.put("project", ir.getDisplayName());
+            Map<String, String> projectMap = new LinkedHashMap<>();
+            compiler.getRegister().getProjectsByBuildType().forEach((k, v) -> projectMap.put(k, v.getDisplayName()));
+            manifest.put("projectsByBuildType", projectMap);
             manifest.put("package", ir.getPackageName());
             manifest.put("version", ir.getVersion());
             manifest.put("styleFramework", bc.getStyleFramework());
             manifest.put("selectableText", bc.isSelectableText());
             manifest.put("nativeEngine", "rust (taffy + cosmic-text + tiny-skia + winit)");
+            manifest.put("dockerExport", "Java 25 server rapid deployment container");
             Map<String, Integer> counts = new LinkedHashMap<>();
             for (Map.Entry<String, List<Path>> e : artifacts.entrySet()) {
                 counts.put(e.getKey(), e.getValue().size());
