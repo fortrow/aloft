@@ -25,6 +25,42 @@ public final class RustAstEmitter {
         FRONTEND_UPDATE
     }
 
+    /**
+     * Built-in {@code @extendedweb/*} module class names mapped to their {@code AloftCapabilityRegistry} IDs.
+     * Enables direct `.aloft` calls such as {@code Camera.capture(...)}, {@code Intl.t(...)},
+     * {@code Bitwise.setBit(...)}, or {@code SecureStorage.get(...)} to compile natively into Rust
+     * {@code ctx.capabilities.invoke(capId, action, params)} calls.
+     */
+    public static final Map<String, String> BUILTIN_MODULE_CAPABILITIES = Map.ofEntries(
+            Map.entry("WebSockets", "websockets"),
+            Map.entry("Camera", "camera"),
+            Map.entry("Bluetooth", "bluetooth"),
+            Map.entry("AppLinks", "applinks"),
+            Map.entry("Geolocation", "geolocation"),
+            Map.entry("Biometrics", "biometrics"),
+            Map.entry("Notifications", "notifications"),
+            Map.entry("Clipboard", "clipboard"),
+            Map.entry("Share", "share"),
+            Map.entry("DevTools", "devtools"),
+            Map.entry("Offline", "offline"),
+            Map.entry("Device", "lifecycle"),
+            Map.entry("Lifecycle", "lifecycle"),
+            Map.entry("FileSystem", "filesystem"),
+            Map.entry("SecureStorage", "secure-storage"),
+            Map.entry("OAuth", "oauth"),
+            Map.entry("JFluxCrypto", "encrypted-api"),
+            Map.entry("EncryptedApi", "encrypted-api"),
+            Map.entry("Intl", "intl"),
+            Map.entry("Encoding", "encoding"),
+            Map.entry("Crypto", "crypto"),
+            Map.entry("Uuid", "uuid"),
+            Map.entry("Pdf", "pdf"),
+            Map.entry("Xml", "xml"),
+            Map.entry("Bitwise", "bitwise"),
+            Map.entry("Csv", "csv"),
+            Map.entry("Shell", "shell")
+    );
+
     private RustAstEmitter() { }
 
     public static String emitUniversalClass(ClassAloftObject clazz) {
@@ -384,8 +420,18 @@ public final class RustAstEmitter {
         if (ctx instanceof AloftParser.CallExprContext c) {
             List<String> args = emitArgs(c.arg_list(), mode, locals, memberFields, classVarTypes, inCtor);
             if (c.expression() instanceof AloftParser.MemberExprContext m) {
-                String obj = emitExpr(m.expression(), mode, locals, memberFields, classVarTypes, inCtor);
                 String method = m.var_name().getText();
+                // Compile built-in @extendedweb/* module static calls directly to AloftCapabilityRegistry::invoke
+                if (m.expression() instanceof AloftParser.PrimaryExprContext pe
+                        && __.isset(pe.primary().var_name())) {
+                    String rawTarget = pe.primary().var_name().getText();
+                    String capId = BUILTIN_MODULE_CAPABILITIES.get(rawTarget);
+                    if (capId != null && !locals.contains(rawTarget) && !memberFields.contains(rawTarget)
+                            && !classVarTypes.containsKey(rawTarget)) {
+                        return emitCapabilityCall(capId, method, c.arg_list(), args, mode);
+                    }
+                }
+                String obj = emitExpr(m.expression(), mode, locals, memberFields, classVarTypes, inCtor);
                 return emitMethodCall(obj, method, args, classVarTypes);
             }
             String callee = emitExpr(c.expression(), mode, locals, memberFields, classVarTypes, inCtor);
@@ -455,6 +501,61 @@ public final class RustAstEmitter {
                     + emitExpr(t.expression(2), mode, locals, memberFields, classVarTypes, inCtor) + " })";
         }
         return "Value::Null";
+    }
+
+    private static String emitCapabilityCall(
+            String capId,
+            String action,
+            AloftParser.Arg_listContext rawArgList,
+            List<String> emittedArgs,
+            Mode mode
+    ) {
+        String paramsExpr;
+        if (emittedArgs.isEmpty()) {
+            paramsExpr = "json!({})";
+        } else if (emittedArgs.size() == 1
+                && __.isset(rawArgList)
+                && rawArgList.arg_item().size() == 1
+                && __.isset(rawArgList.arg_item(0).object_literal())) {
+            paramsExpr = emittedArgs.get(0);
+        } else {
+            List<String> entries = new ArrayList<>();
+            List<String> namedKeys = capabilityPositionalParamNames(capId, action);
+            for (int i = 0; i < emittedArgs.size() && i < namedKeys.size(); i++) {
+                entries.add("(" + quote(namedKeys.get(i)) + ", " + emittedArgs.get(i) + ")");
+            }
+            entries.add("(\"args\", Value::Array(vec![" + String.join(", ", emittedArgs) + "]))");
+            paramsExpr = "AloftRt::obj(vec![" + String.join(", ", entries) + "])";
+        }
+        String receiver = (mode == Mode.FRONTEND_UPDATE)
+                ? "ctx.capabilities"
+                : "aloft_runtime::AloftCapabilityRegistry::with_builtins()";
+        return receiver + ".invoke(" + quote(capId) + ", " + quote(action) + ", " + paramsExpr + ").unwrap_or(Value::Null)";
+    }
+
+    private static List<String> capabilityPositionalParamNames(String capId, String action) {
+        return switch (action) {
+            case "openUrl", "parseUrl", "canOpenUrl" -> List.of("url");
+            case "buildLink" -> List.of("domain", "path");
+            case "writeText" -> List.of("text");
+            case "get", "remove", "delete", "exists", "readText", "listDir", "mkdir" -> List.of("key", "path");
+            case "set", "writeFile", "writeTextFile" -> List.of("key", "value");
+            case "haptic" -> List.of("style");
+            case "t", "translate" -> List.of("key", "params");
+            case "setLocale", "isRtl", "direction", "wrapBidi" -> List.of("locale", "text");
+            case "setBit", "clearBit", "toggleBit", "testBit" -> List.of("value", "bit");
+            case "and", "or", "xor", "shl", "shr", "ushr", "hasFlag", "setFlag", "clearFlag" -> List.of("a", "b");
+            case "not", "popcount", "clz32", "ctz32", "toBinary", "toHex" -> List.of("value");
+            case "base64Encode", "base64Decode", "base64UrlEncode", "base64UrlDecode",
+                 "base58Encode", "base58Decode", "hexEncode", "hexDecode",
+                 "urlEncode", "urlDecode", "htmlEscape", "htmlUnescape",
+                 "sha256", "sha512", "sha3_256", "parse", "stringify", "format" -> List.of("value", "options");
+            case "exec", "run" -> List.of("command", "args");
+            case "show" -> List.of("title", "body");
+            case "authenticate" -> List.of("reason");
+            case "capture", "scan", "connect", "getCurrentPosition" -> List.of("options");
+            default -> List.of("arg0", "arg1", "arg2", "arg3");
+        };
     }
 
     private static String emitMethodCall(String obj, String method, List<String> args, Map<String, String> classVarTypes) {

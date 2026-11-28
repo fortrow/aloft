@@ -884,12 +884,22 @@ public final class JavaBackendEmitter implements AloftTargetEmitter {
             }
         }
 
-        sb.append("\n        AloftServerConfig.Builder cfg = AloftServerConfig.builder()\n");
+        sb.append("\n        AloftSecurityPolicy.Builder secCfg = AloftSecurityPolicy.builder().disableRateLimit();\n");
+        sb.append("        String corsOriginsEnv = System.getenv(\"ALOFT_CORS_ORIGINS\");\n");
+        sb.append("        if (corsOriginsEnv != null && !corsOriginsEnv.isBlank()) {\n");
+        sb.append("            java.util.Set<String> origins = new java.util.LinkedHashSet<>();\n");
+        sb.append("            for (String o : corsOriginsEnv.split(\",\")) { if (!o.isBlank()) origins.add(o.trim()); }\n");
+        sb.append("            secCfg.cors(true, origins);\n");
+        sb.append("        }\n");
+        sb.append("        if (\"true\".equalsIgnoreCase(System.getenv(\"ALOFT_CSRF_ENABLED\"))) {\n");
+        sb.append("            secCfg.csrf(true);\n");
+        sb.append("        }\n");
+        sb.append("        AloftServerConfig.Builder cfg = AloftServerConfig.builder()\n");
         sb.append("                .httpPort(httpPort)\n");
         sb.append("                .localhostOnly(localhostOnly)\n");
         sb.append("                .http2Enabled(true)\n");
         sb.append("                .virtualThreadsEnabled(true)\n");
-        sb.append("                .securityPolicy(AloftSecurityPolicy.builder().disableRateLimit().build());\n");
+        sb.append("                .securityPolicy(secCfg.build());\n");
         if (beCfg.isHttps()) {
             sb.append("        int httpsPort = (httpPort == 0) ? 0 : envInt(\"ALOFT_HTTPS_PORT\", ").append(beCfg.getHttpsPort()).append(");\n");
             sb.append("        cfg.httpsPort(httpsPort);\n");

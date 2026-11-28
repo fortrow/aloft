@@ -357,6 +357,59 @@ public final class AloftHttpServer implements AutoCloseable {
 
                 final String normalizedPath = FastRouter.normalizePath(decodedPath);
                 final boolean isGetOrHead = "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method);
+                final String originHeader = request.getHeaders().get("Origin");
+                final String resolvedCorsOrigin = sec.resolveCorsOrigin(originHeader);
+
+                // 5a. CORS preflight (OPTIONS) & cross-origin response headers
+                if (sec.isCorsEnabled() && originHeader != null && !originHeader.isBlank()) {
+                    if ("OPTIONS".equalsIgnoreCase(method)) {
+                        if (resolvedCorsOrigin == null) {
+                            metrics.onSecurityRejected();
+                            sendSimpleError(response, callback, sec, isSecure, HttpStatus.FORBIDDEN_403,
+                                    "CORS origin not allowed", Map.of());
+                            return true;
+                        }
+                        applySecurityHeaders(response, sec, isSecure);
+                        applyCorsHeaders(response, sec, resolvedCorsOrigin, true);
+                        response.setStatus(HttpStatus.NO_CONTENT_204);
+                        response.getHeaders().put(HttpHeader.CONTENT_LENGTH, "0");
+                        metrics.onRequestEnd(HttpStatus.NO_CONTENT_204, 0);
+                        callback.succeeded();
+                        return true;
+                    }
+                    if (resolvedCorsOrigin != null) {
+                        applyCorsHeaders(response, sec, resolvedCorsOrigin, false);
+                    }
+                }
+
+                // 5a-ii. Opt-in Double-Submit Cookie CSRF protection
+                if (sec.isCsrfEnabled()) {
+                    boolean isSafeMethod = isGetOrHead || "OPTIONS".equalsIgnoreCase(method);
+                    String cookieToken = extractCookieFromHeader(request.getHeaders().get(HttpHeader.COOKIE), sec.getCsrfCookieName());
+                    if (isSafeMethod) {
+                        if (cookieToken == null || cookieToken.isBlank()) {
+                            String freshToken = generateCsrfToken();
+                            StringBuilder cookieVal = new StringBuilder();
+                            cookieVal.append(sec.getCsrfCookieName()).append("=").append(freshToken)
+                                    .append("; Path=/; SameSite=Lax");
+                            if (isSecure) cookieVal.append("; Secure");
+                            response.getHeaders().add(HttpHeader.SET_COOKIE, cookieVal.toString());
+                            response.getHeaders().put(sec.getCsrfHeaderName(), freshToken);
+                        }
+                    } else if (!sec.isCsrfExempt(normalizedPath)) {
+                        String headerToken = request.getHeaders().get(sec.getCsrfHeaderName());
+                        if (cookieToken == null || cookieToken.isBlank()
+                                || headerToken == null || headerToken.isBlank()
+                                || !java.security.MessageDigest.isEqual(
+                                        cookieToken.getBytes(StandardCharsets.UTF_8),
+                                        headerToken.trim().getBytes(StandardCharsets.UTF_8))) {
+                            metrics.onSecurityRejected();
+                            sendSimpleError(response, callback, sec, isSecure, HttpStatus.FORBIDDEN_403,
+                                    "Invalid or missing CSRF token", Map.of());
+                            return true;
+                        }
+                    }
+                }
 
                 // 5b. Native RFC 6455 WebSocket upgrade on mounted AloftTransport endpoints
                 if ("GET".equalsIgnoreCase(method) && !wsMounts.isEmpty()) {
@@ -578,6 +631,35 @@ public final class AloftHttpServer implements AutoCloseable {
         res.getHeaders().put(HttpHeader.CONTENT_LENGTH, String.valueOf(payload.length));
         metrics.onRequestEnd(status, payload.length);
         res.write(true, ByteBuffer.wrap(payload), callback);
+    }
+
+    private static final java.security.SecureRandom CSRF_RNG = new java.security.SecureRandom();
+
+    private static String generateCsrfToken() {
+        byte[] buf = new byte[32];
+        CSRF_RNG.nextBytes(buf);
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(buf);
+    }
+
+    private static void applyCorsHeaders(Response res, AloftSecurityPolicy sec, String allowOrigin, boolean isPreflight) {
+        var headers = res.getHeaders();
+        headers.put("Access-Control-Allow-Origin", allowOrigin);
+        if (!"*".equals(allowOrigin)) {
+            headers.add(HttpHeader.VARY, "Origin");
+        }
+        if (sec.isCorsAllowCredentials()) {
+            headers.put("Access-Control-Allow-Credentials", "true");
+        }
+        if (!sec.getCorsExposedHeaders().isEmpty()) {
+            headers.put("Access-Control-Expose-Headers", String.join(", ", sec.getCorsExposedHeaders()));
+        }
+        if (isPreflight) {
+            headers.put("Access-Control-Allow-Methods", String.join(", ", sec.getCorsAllowedMethods()));
+            headers.put("Access-Control-Allow-Headers", String.join(", ", sec.getCorsAllowedHeaders()));
+            if (sec.getCorsMaxAgeSeconds() > 0) {
+                headers.put("Access-Control-Max-Age", String.valueOf(sec.getCorsMaxAgeSeconds()));
+            }
+        }
     }
 
     private static void applySecurityHeaders(Response res, AloftSecurityPolicy sec, boolean isSecure) {

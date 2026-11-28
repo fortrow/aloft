@@ -39,6 +39,7 @@ fn main() {
     let mut start_sim = SimulatorMode::WebDesktop;
     let mut start_bottom = BottomTab::Terminal;
     let mut start_tab_idx: Option<usize> = None;
+    let mut start_devtools = false;
     let mut demo_autocomplete = false;
     let mut demo_term_cmd: Option<String> = None;
     let mut width: u32 = 1600;
@@ -89,6 +90,10 @@ fn main() {
                 demo_autocomplete = true;
                 i += 1;
             }
+            "--devtools" => {
+                start_devtools = true;
+                i += 1;
+            }
             "--term-cmd" if i + 1 < args.len() => {
                 demo_term_cmd = Some(args[i + 1].clone());
                 i += 2;
@@ -116,6 +121,7 @@ fn main() {
     }
     app.simulator.mode = start_sim;
     app.bottom_tab = start_bottom;
+    app.show_devtools = start_devtools;
     if let Some(ti) = start_tab_idx {
         if ti < app.editor.tabs.len() {
             app.editor.active = ti;
@@ -463,5 +469,112 @@ mod tests {
         app.on_enter();
         assert!(!app.quick_open_visible);
         assert_eq!(app.editor.active_tab().unwrap().title, "UserModel.aloft");
+    }
+
+    #[test]
+    fn lsp_completes_and_hovers_builtin_extendedweb_modules() {
+        let proj = PathBuf::from("../aloft-server/fake-project");
+        let mut engine = LanguageEngine::new(&proj);
+
+        // Top-level @extendedweb/* module class completion
+        let mut mod_tab = EditorTab::from_memory(
+            "Mods.aloft",
+            "src/Mods.aloft",
+            proj.join("src/Mods.aloft"),
+            "component Mods {\n    update run() {\n        Bitw",
+        );
+        mod_tab.cursor_line = 2;
+        mod_tab.cursor_col = 12;
+        let (_, _, top_items) = engine.complete_at(&mod_tab);
+        assert!(top_items.iter().any(|i| i.label == "Bitwise" && i.kind == CompletionKind::Type));
+
+        // Dot-member completion for Camera.cap, Crypto.ml, and Bitwise.set
+        let mut cam_tab = EditorTab::from_memory(
+            "Cam.aloft",
+            "src/Cam.aloft",
+            proj.join("src/Cam.aloft"),
+            "component Cam {\n    update run() {\n        Camera.cap",
+        );
+        cam_tab.cursor_line = 2;
+        cam_tab.cursor_col = 18;
+        let (_, _, cam_items) = engine.complete_at(&cam_tab);
+        assert!(cam_items.iter().any(|i| i.label == "capture" && i.kind == CompletionKind::Method));
+
+        let mut crypto_tab = EditorTab::from_memory(
+            "PQ.aloft",
+            "src/PQ.aloft",
+            proj.join("src/PQ.aloft"),
+            "component PQ {\n    update run() {\n        Crypto.ml",
+        );
+        crypto_tab.cursor_line = 2;
+        crypto_tab.cursor_col = 17;
+        let (_, _, pq_items) = engine.complete_at(&crypto_tab);
+        assert!(pq_items.iter().any(|i| i.label == "mlKemKeyPair" && i.detail.contains("@extendedweb/crypto")));
+
+        // Hover on qualified Intl.t and top-level JFluxCrypto
+        let mut hover_tab = EditorTab::from_memory(
+            "I18n.aloft",
+            "src/I18n.aloft",
+            proj.join("src/I18n.aloft"),
+            "component I18n {\n    update run() {\n        Intl.t(\"welcome\")\n        JFluxCrypto.handshake()\n    }\n}",
+        );
+        hover_tab.cursor_line = 2;
+        hover_tab.cursor_col = 13; // cursor on `t` in `Intl.t`
+        let hv = engine.hover_at(&hover_tab).expect("hover for Intl.t");
+        assert_eq!(hv.title, "Intl.t");
+        assert!(hv.signature.contains("@extendedweb/intl"));
+
+        hover_tab.cursor_line = 3;
+        hover_tab.cursor_col = 10; // cursor on `JFluxCrypto`
+        let hv2 = engine.hover_at(&hover_tab).expect("hover for JFluxCrypto");
+        assert_eq!(hv2.title, "JFluxCrypto");
+        assert!(hv2.signature.contains("@extendedweb/encrypted-api"));
+
+        // Dynamic aloft_modules/ indexing
+        engine.index_source(
+            &proj.join("aloft_modules/acme-charts/Chart.aloft"),
+            "component AcmeChart {\n    mount: Container()\n}",
+        );
+        assert!(engine.symbols.contains_key("AcmeChart"));
+    }
+
+    #[test]
+    fn devtools_drawer_handles_rtl_deep_links_and_mocks() {
+        let proj = PathBuf::from("../aloft-server/fake-project");
+        let mut app = IdeApp::open(proj, None);
+        app.show_devtools = true;
+
+        // 1. RTL / LTR toggle
+        assert!(!app.simulator.rtl_mode);
+        app.simulator.toggle_rtl();
+        assert!(app.simulator.rtl_mode);
+        assert_eq!(app.simulator.scene.ctx.state.get("dir"), serde_json::json!("rtl"));
+
+        // 2. Deep Link routing
+        let res = app.simulator.trigger_deep_link("aloft://app/login");
+        assert!(res.contains("/login"), "unexpected deep link status: {res}");
+        assert_eq!(app.simulator.route, "/login");
+
+        // 3. Hardware capability mock injection + invocation + reset
+        let msg = app.simulator.apply_mock_preset("gps");
+        assert!(msg.contains("37.7749"));
+        assert!(app.simulator.active_mocks.contains_key("geolocation"));
+        let gps_val = app
+            .simulator
+            .scene
+            .ctx
+            .capabilities
+            .invoke("geolocation", "getCurrentPosition", serde_json::json!({}))
+            .expect("mocked geolocation invoke");
+        assert_eq!(gps_val.get("mock"), Some(&serde_json::json!(true)));
+        assert_eq!(gps_val.get("latitude"), Some(&serde_json::json!(37.7749)));
+
+        // Render full IDE with DevTools drawer open
+        let pm = app.render_to_pixmap(1280, 800);
+        assert_eq!(pm.width(), 1280);
+        assert_eq!(pm.height(), 800);
+
+        app.simulator.clear_mocks();
+        assert!(app.simulator.active_mocks.is_empty());
     }
 }

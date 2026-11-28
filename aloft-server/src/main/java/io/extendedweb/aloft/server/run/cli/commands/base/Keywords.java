@@ -44,6 +44,7 @@ public class Keywords {
             put("--port", new Object[]{ (new Arg("--port", true)), new Class[]{ Debug.class, Dev.class } });
             put("--src", new Object[]{ (new Arg("--src", true)), new Class[]{ Debug.class, Dev.class, Migrate.class, Build.class } });
             put("--config", new Object[]{ (new Arg("--config", true)), new Class[]{ Debug.class, Dev.class, Migrate.class, Build.class } });
+            put("--steps", new Object[]{ (new Arg("--steps", true)), Migrate.class });
             put("--targets", new Object[]{ (new Arg("--targets", true)), Build.class });
             put("--out", new Object[]{ (new Arg("--out", true)), new Class[]{ Build.class, New.class, Module.class } });
             put("--name", new Object[]{ (new Arg("--name", true)), new Class[]{ New.class, Module.class, Add.class, Remove.class } });

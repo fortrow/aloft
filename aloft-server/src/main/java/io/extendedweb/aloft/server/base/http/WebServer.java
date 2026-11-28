@@ -57,11 +57,19 @@ public class WebServer {
 
         builder.http2Enabled(pub.isHttp2Enabled());
         builder.idleTimeout(java.time.Duration.ofMillis(pub.getIdleTimeoutMs()));
-        builder.securityPolicy(AloftSecurityPolicy.builder()
+        AloftSecurityPolicy.Builder secBuilder = AloftSecurityPolicy.builder()
                 .maxUriLength(pub.getMaxUriLength())
                 .maxBodyBytes(pub.getMaxBodyBytes())
-                .rateLimit(pub.getRateLimitPerMinute() > 0, Math.max(1, pub.getRateLimitPerMinute()), 60_000L)
-                .build());
+                .rateLimit(pub.getRateLimitPerMinute() > 0, Math.max(1, pub.getRateLimitPerMinute()), 60_000L);
+        if (pub.isCorsEnabled()) {
+            secBuilder.cors(true, pub.getCorsAllowedOrigins(), pub.getCorsAllowedMethods(),
+                    pub.getCorsAllowedHeaders(), pub.isCorsAllowCredentials(), pub.getCorsMaxAgeSeconds());
+        }
+        if (pub.isCsrfEnabled()) {
+            secBuilder.csrf(true, pub.getCsrfCookieName(), pub.getCsrfHeaderName(),
+                    pub.getCsrfExemptPaths().isEmpty() ? null : pub.getCsrfExemptPaths());
+        }
+        builder.securityPolicy(secBuilder.build());
 
         int resolvedHttpsPort = httpsPortOverride > 0 ? httpsPortOverride : pub.getHttpsPort();
         if (pub.isHttpsEnabled() && resolvedHttpsPort > 0) {

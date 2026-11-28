@@ -35,7 +35,7 @@ Usage:
   aloft version
   aloft new [--name <AppName>] [--out <dir>]
   aloft dev [--port 8181] [--config settings.json] [--src <dir>]
-  aloft migrate [--config settings.json] [--src <dir>]
+  aloft migrate [up|status|rollback] [--steps N] [--config settings.json] [--src <dir>]
   aloft build [--config settings.json] [--src <dir>] [--out <dir>] [--targets web,backend,desktop,android,ios,docker] [--package]
   aloft module <new|list> [--name @scope/pkg] [--type aloft|java|hybrid] [--out <dir>]
   aloft add <./local-module | ./mod.jar | @extendedweb/websockets>

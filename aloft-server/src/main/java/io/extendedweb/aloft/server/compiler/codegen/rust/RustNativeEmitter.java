@@ -549,6 +549,7 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
         Map<String, Boolean> features = new LinkedHashMap<>();
         List<String> intentFilters = new ArrayList<>();
         Set<String> gradleDeps = new LinkedHashSet<>();
+        Map<String, String> androidBridgeClasses = new LinkedHashMap<>();
         AloftModuleRegistry modReg = ir.getModuleRegistry();
         if (modReg != null) {
             for (AloftCapabilityPermission p : modReg.getRequiredPermissions(AloftPlatformTarget.ANDROID)) {
@@ -565,6 +566,7 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
                 intentFilters.addAll(spec.getActivityIntentFiltersXml());
                 gradleDeps.addAll(spec.getGradleDependencies());
                 if (spec.getBridgeClassName() != null && !spec.getBridgeClassName().isBlank() && !spec.getJavaBridgeSource().isBlank()) {
+                    androidBridgeClasses.put(bridge.getCapabilityId(), spec.getBridgeClassName());
                     Path bridgePath = appDir.resolve("src/main/java")
                             .resolve(appId.replace('.', '/'))
                             .resolve("capabilities")
@@ -573,6 +575,13 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
                 }
             }
         }
+
+        // Emit Android JNI Capability Dispatcher & AloftNativeActivity shell (zero Material / zero AppCompat)
+        Path pkgRoot = appDir.resolve("src/main/java").resolve(appId.replace('.', '/'));
+        written.add(write(pkgRoot.resolve("capabilities/AloftCapabilityDispatcher.java"),
+                buildAndroidCapabilityDispatcher(appId, androidBridgeClasses)));
+        written.add(write(pkgRoot.resolve("AloftNativeActivity.java"),
+                buildAndroidNativeActivity(appId)));
 
         StringBuilder gradleDepLines = new StringBuilder();
         for (String dep : gradleDeps) {
@@ -630,7 +639,7 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
                         android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
                         android:usesCleartextTraffic="true">
                         <activity
-                            android:name="android.app.NativeActivity"
+                            android:name=".AloftNativeActivity"
                             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
                             android:exported="true">
                             <meta-data android:name="android.app.lib_name" android:value="%s" />
@@ -665,6 +674,7 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
         Set<String> associatedDomains = new LinkedHashSet<>();
         Map<String, Object> extraEntitlements = new LinkedHashMap<>();
         Set<String> frameworks = new LinkedHashSet<>();
+        Map<String, String> iosBridgeFiles = new LinkedHashMap<>();
 
         AloftModuleRegistry modReg = ir.getModuleRegistry();
         if (modReg != null) {
@@ -683,10 +693,17 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
                 extraEntitlements.putAll(spec.getEntitlements());
                 frameworks.addAll(spec.getFrameworks());
                 if (spec.getSwiftFileName() != null && !spec.getSwiftFileName().isBlank() && !spec.getSwiftBridgeSource().isBlank()) {
+                    iosBridgeFiles.put(bridge.getCapabilityId(), spec.getSwiftFileName());
                     written.add(write(outDir.resolve("Sources/Capabilities").resolve(spec.getSwiftFileName()), spec.getSwiftBridgeSource()));
                 }
             }
         }
+
+        // Emit unified iOS Swift C-FFI Capability Dispatcher & C header
+        written.add(write(outDir.resolve("Sources/Capabilities/AloftCapabilityDispatcher.swift"),
+                buildIosCapabilityDispatcher(iosBridgeFiles)));
+        written.add(write(outDir.resolve("Sources/Capabilities/AloftCapabilitiesFFI.h"),
+                buildIosCapabilitiesFfiHeader()));
 
         // Info.plist
         StringBuilder plist = new StringBuilder();
@@ -787,6 +804,370 @@ public final class RustNativeEmitter implements AloftTargetEmitter {
         sh.toFile().setExecutable(true);
         written.add(sh);
         return written;
+    }
+
+    private static String buildAndroidCapabilityDispatcher(String appId, Map<String, String> bridges) {
+        StringBuilder mapInit = new StringBuilder();
+        for (Map.Entry<String, String> e : bridges.entrySet()) {
+            mapInit.append("        BRIDGES.put(").append(RustAstEmitter.quote(e.getKey()))
+                    .append(", ").append(RustAstEmitter.quote(appId + ".capabilities." + e.getValue())).append(");\n");
+        }
+        return """
+                package %s.capabilities;
+
+                import android.content.Context;
+                import org.json.JSONArray;
+                import org.json.JSONObject;
+
+                import java.lang.reflect.Method;
+                import java.util.Collections;
+                import java.util.LinkedHashMap;
+                import java.util.Map;
+
+                /**
+                 * Auto-generated Android JNI capability dispatcher wired to all compiled Aloft module bridges.
+                 * Invoked by Rust {@code aloft-runtime} via {@code AloftNativeActivity.invokeCapability(...)}.
+                 */
+                public final class AloftCapabilityDispatcher {
+
+                    private static final Map<String, String> BRIDGES = new LinkedHashMap<>();
+                    private static volatile Context appContext;
+
+                    static {
+                %s    }
+
+                    private AloftCapabilityDispatcher() {}
+
+                    public static void init(Context context) {
+                        if (context != null) {
+                            appContext = context.getApplicationContext();
+                        }
+                    }
+
+                    public static Map<String, String> registeredBridges() {
+                        return Collections.unmodifiableMap(BRIDGES);
+                    }
+
+                    public static String invoke(Context context, String capability, String action, String paramsJson) {
+                        Context ctx = context != null ? context : appContext;
+                        try {
+                            JSONObject params = (paramsJson != null && !paramsJson.isBlank())
+                                    ? new JSONObject(paramsJson)
+                                    : new JSONObject();
+
+                            if ("list".equals(action) && (capability == null || capability.isBlank() || "*".equals(capability))) {
+                                JSONObject out = new JSONObject();
+                                out.put("ok", true);
+                                out.put("platform", "android");
+                                out.put("capabilities", new JSONArray(BRIDGES.keySet()));
+                                return out.toString();
+                            }
+
+                            String bridgeClassName = BRIDGES.get(capability);
+                            if ("isAvailable".equals(action)) {
+                                JSONObject out = new JSONObject();
+                                out.put("available", bridgeClassName != null);
+                                out.put("capability", capability);
+                                out.put("platform", "android");
+                                return out.toString();
+                            }
+
+                            if (bridgeClassName == null) {
+                                return errorJson("Capability not registered on Android: " + capability);
+                            }
+
+                            Class<?> cls = Class.forName(bridgeClassName);
+                            Object result = dispatchStaticMethod(cls, ctx, action, params);
+                            JSONObject out = new JSONObject();
+                            out.put("ok", true);
+                            out.put("capability", capability);
+                            out.put("action", action);
+                            out.put("platform", "android");
+                            if (result != null) out.put("result", result);
+                            return out.toString();
+                        } catch (Throwable t) {
+                            return errorJson(t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName());
+                        }
+                    }
+
+                    private static Object dispatchStaticMethod(Class<?> cls, Context ctx, String action, JSONObject params) throws Exception {
+                        for (Method m : cls.getDeclaredMethods()) {
+                            if (!m.getName().equals(action)) continue;
+                            Class<?>[] pTypes = m.getParameterTypes();
+                            if (pTypes.length == 0) {
+                                return m.invoke(null);
+                            }
+                            if (pTypes.length == 1 && Context.class.isAssignableFrom(pTypes[0])) {
+                                return m.invoke(null, ctx);
+                            }
+                            if (pTypes.length == 1 && pTypes[0] == String.class) {
+                                return m.invoke(null, firstStringArg(params));
+                            }
+                            if (pTypes.length == 2 && Context.class.isAssignableFrom(pTypes[0]) && pTypes[1] == String.class) {
+                                return m.invoke(null, ctx, firstStringArg(params));
+                            }
+                            if (pTypes.length == 3 && Context.class.isAssignableFrom(pTypes[0]) && pTypes[1] == String.class && pTypes[2] == String.class) {
+                                return m.invoke(null, ctx, params.optString("key", ""), params.optString("value", ""));
+                            }
+                        }
+                        return null;
+                    }
+
+                    private static String firstStringArg(JSONObject params) {
+                        for (String k : new String[]{"url", "key", "text", "style", "path", "value", "reason"}) {
+                            if (params.has(k)) return params.optString(k, "");
+                        }
+                        JSONArray args = params.optJSONArray("args");
+                        if (args != null && args.length() > 0) return args.optString(0, "");
+                        return "";
+                    }
+
+                    private static String errorJson(String msg) {
+                        try {
+                            return new JSONObject().put("ok", false).put("error", msg).toString();
+                        } catch (Exception e) {
+                            return "{\\"ok\\":false,\\"error\\":\\"dispatch error\\"}";
+                        }
+                    }
+                }
+                """.formatted(appId, mapInit.toString());
+    }
+
+    private static String buildAndroidNativeActivity(String appId) {
+        return """
+                package %s;
+
+                import android.app.NativeActivity;
+                import android.content.Intent;
+                import android.net.Uri;
+                import android.os.Bundle;
+                import %s.capabilities.AloftCapabilityDispatcher;
+
+                /**
+                 * Zero-Material / Zero-AppCompat Android {@link NativeActivity} subclass that boots the Rust
+                 * {@code aloft-runtime} engine and bridges JNI capability invocations and App Links intents.
+                 */
+                public final class AloftNativeActivity extends NativeActivity {
+
+                    private static volatile AloftNativeActivity currentInstance;
+                    private static volatile String initialDeepLink;
+
+                    @Override
+                    protected void onCreate(Bundle savedInstanceState) {
+                        super.onCreate(savedInstanceState);
+                        currentInstance = this;
+                        AloftCapabilityDispatcher.init(this);
+                        captureIntentLink(getIntent());
+                    }
+
+                    @Override
+                    protected void onNewIntent(Intent intent) {
+                        super.onNewIntent(intent);
+                        setIntent(intent);
+                        String url = captureIntentLink(intent);
+                        if (url != null) {
+                            try {
+                                nativeOnDeepLink(url);
+                            } catch (UnsatisfiedLinkError ignored) { }
+                        }
+                    }
+
+                    @Override
+                    protected void onDestroy() {
+                        if (currentInstance == this) currentInstance = null;
+                        super.onDestroy();
+                    }
+
+                    private static String captureIntentLink(Intent intent) {
+                        if (intent == null) return null;
+                        Uri data = intent.getData();
+                        if (data == null) return null;
+                        String url = data.toString();
+                        initialDeepLink = url;
+                        return url;
+                    }
+
+                    /** Called from Rust JNI to invoke any compiled Aloft Android capability bridge. */
+                    public static String invokeCapability(String capability, String action, String paramsJson) {
+                        return AloftCapabilityDispatcher.invoke(currentInstance, capability, action, paramsJson);
+                    }
+
+                    /** Called from Rust JNI on startup to retrieve the launching App Link / deep link URL. */
+                    public static String getInitialDeepLink() {
+                        return initialDeepLink != null ? initialDeepLink : "";
+                    }
+
+                    private static native void nativeOnDeepLink(String url);
+                }
+                """.formatted(appId, appId);
+    }
+
+    private static String buildIosCapabilityDispatcher(Map<String, String> swiftFiles) {
+        StringBuilder capList = new StringBuilder();
+        for (String cap : swiftFiles.keySet()) {
+            if (capList.length() > 0) capList.append(", ");
+            capList.append("\"").append(cap).append("\"");
+        }
+        StringBuilder cases = new StringBuilder();
+        if (swiftFiles.containsKey("camera")) {
+            cases.append("""
+                        case "camera":
+                            if action == "listDevices" {
+                                return encodeJson(["ok": true, "devices": AloftCameraBridge.listDeviceNames()])
+                            }
+                            if action == "isAuthorized" || action == "isAvailable" {
+                                return encodeJson(["ok": true, "available": AloftCameraBridge.isAuthorized()])
+                            }
+                    """);
+        }
+        if (swiftFiles.containsKey("applinks")) {
+            cases.append("""
+                        case "applinks":
+                            if action == "openUrl", let url = params["url"] as? String {
+                                AloftAppLinksBridge.openUrl(url)
+                                return encodeJson(["ok": true, "opened": url])
+                            }
+                            if action == "getInitialUrl" {
+                                return encodeJson(["ok": true, "url": AloftAppLinksBridge.lastIncomingUrl ?? ""])
+                            }
+                    """);
+        }
+        if (swiftFiles.containsKey("geolocation")) {
+            cases.append("""
+                        case "geolocation":
+                            if action == "isAvailable" {
+                                return encodeJson(["ok": true, "available": AloftGeolocationBridge.isLocationEnabled()])
+                            }
+                    """);
+        }
+        if (swiftFiles.containsKey("biometrics")) {
+            cases.append("""
+                        case "biometrics":
+                            if action == "isAvailable" {
+                                return encodeJson(["ok": true, "available": AloftBiometricsBridge.canAuthenticate()])
+                            }
+                    """);
+        }
+        if (swiftFiles.containsKey("lifecycle")) {
+            cases.append("""
+                        case "lifecycle":
+                            if action == "haptic" {
+                                let style = (params["style"] as? String) ?? "medium"
+                                AloftLifecycleBridge.haptic(style)
+                                return encodeJson(["ok": true, "style": style])
+                            }
+                    """);
+        }
+        if (swiftFiles.containsKey("filesystem")) {
+            cases.append("""
+                        case "filesystem":
+                            if action == "documentsDirectory" {
+                                return encodeJson(["ok": true, "path": AloftFileSystemBridge.documentsDirectory()])
+                            }
+                    """);
+        }
+        if (swiftFiles.containsKey("secure-storage")) {
+            cases.append("""
+                        case "secure-storage":
+                            if action == "set", let key = params["key"] as? String, let val = params["value"] as? String {
+                                let ok = AloftSecureStorageBridge.set(key: key, value: val)
+                                return encodeJson(["ok": ok])
+                            }
+                            if action == "get", let key = params["key"] as? String {
+                                return encodeJson(["ok": true, "value": AloftSecureStorageBridge.get(key: key) ?? NSNull()])
+                            }
+                    """);
+        }
+        String initialUrlExpr = swiftFiles.containsKey("applinks") ? "(AloftAppLinksBridge.lastIncomingUrl ?? \"\")" : "\"\"";
+        return """
+                import Foundation
+
+                /// Auto-generated iOS Swift C-FFI capability dispatcher wired to all compiled Aloft Swift bridges.
+                @objc public final class AloftCapabilityDispatcher: NSObject {
+
+                    @objc public static let registeredCapabilities: [String] = [%s]
+
+                    @objc public static func invoke(capability: String, action: String, paramsJson: String) -> String {
+                        let params = decodeJson(paramsJson)
+                        if action == "list" && (capability.isEmpty || capability == "*") {
+                            return encodeJson(["ok": true, "platform": "ios", "capabilities": registeredCapabilities])
+                        }
+                        switch capability {
+                %s        default:
+                            break
+                        }
+                        if action == "isAvailable" {
+                            return encodeJson(["ok": true, "available": registeredCapabilities.contains(capability), "platform": "ios"])
+                        }
+                        return encodeJson(["ok": true, "capability": capability, "action": action, "platform": "ios"])
+                    }
+
+                    private static func decodeJson(_ raw: String) -> [String: Any] {
+                        guard let data = raw.data(using: .utf8),
+                              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                            return [:]
+                        }
+                        return obj
+                    }
+
+                    private static func encodeJson(_ dict: [String: Any]) -> String {
+                        guard let data = try? JSONSerialization.data(withJSONObject: dict),
+                              let str = String(data: data, encoding: .utf8) else {
+                            return "{\\"ok\\":false,\\"error\\":\\"json encode failed\\"}"
+                        }
+                        return str
+                    }
+                }
+
+                /// C-FFI entrypoint callable from Rust (`aloft-runtime`) on iOS.
+                @_cdecl("aloft_ios_invoke_capability")
+                public func aloft_ios_invoke_capability(
+                    _ capPtr: UnsafePointer<CChar>?,
+                    _ actionPtr: UnsafePointer<CChar>?,
+                    _ paramsPtr: UnsafePointer<CChar>?
+                ) -> UnsafeMutablePointer<CChar>? {
+                    let cap = capPtr.map { String(cString: $0) } ?? ""
+                    let action = actionPtr.map { String(cString: $0) } ?? ""
+                    let params = paramsPtr.map { String(cString: $0) } ?? "{}"
+                    let out = AloftCapabilityDispatcher.invoke(capability: cap, action: action, paramsJson: params)
+                    return strdup(out)
+                }
+
+                /// C-FFI helper to free strings returned by `aloft_ios_invoke_capability` / `aloft_ios_get_initial_url`.
+                @_cdecl("aloft_ios_free_string")
+                public func aloft_ios_free_string(_ ptr: UnsafeMutablePointer<CChar>?) {
+                    if let p = ptr {
+                        free(p)
+                    }
+                }
+
+                /// C-FFI helper returning the initial Universal Link / custom URL scheme if launched via deep link.
+                @_cdecl("aloft_ios_get_initial_url")
+                public func aloft_ios_get_initial_url() -> UnsafeMutablePointer<CChar>? {
+                    return strdup(%s)
+                }
+                """.formatted(capList.toString(), cases.toString(), initialUrlExpr);
+    }
+
+    private static String buildIosCapabilitiesFfiHeader() {
+        return """
+                #ifndef ALOFT_CAPABILITIES_FFI_H
+                #define ALOFT_CAPABILITIES_FFI_H
+
+                #ifdef __cplusplus
+                extern "C" {
+                #endif
+
+                char* aloft_ios_invoke_capability(const char* capability, const char* action, const char* params_json);
+                void aloft_ios_free_string(char* ptr);
+                char* aloft_ios_get_initial_url(void);
+
+                #ifdef __cplusplus
+                }
+                #endif
+
+                #endif /* ALOFT_CAPABILITIES_FFI_H */
+                """;
     }
 
     private static String slug(String raw) {

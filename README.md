@@ -32,10 +32,24 @@
   - Per-session static model variables (e.g. `::name` on `User`) with zero redundant fetches and first-class change listeners (`on User::name(next, prev) { ... }`).
   - Reactive templates (`${User::name}`), conditional visibility (`show` / `visibleIf`), and list rendering (`repeat` / `forEach` + `as`) across Web and Rust native runtimes.
   - Built-in `through` route middleware (`auth`, `guest`, `admin`, `role:<name>`, and custom module middleware) with HttpOnly `aloft_session` cookies, `login(user)`, and `logout()`.
-- **Java + `.aloft` Module SDK & Real-Time WebSockets**:
-  - Extend Aloft in Java via `aloft-lib` (`AloftModule`, `@AloftExport`, `AloftModuleMiddleware`, dynamic `AloftClientAsset`, `AloftTransport`, `AloftEncryptedTransport`, `AloftPlatformBridge`, and `AloftCapabilityPermission`) or distribute pure-`.aloft` community component/element packages.
-  - Built-in **`@extendedweb/websockets`** module providing native RFC 6455 WebSockets on Jetty 12 Core for real-time cross-tab static variable, state, and logout synchronization with strict per-user isolation.
-- **A.IDE (`aide`)**: Native Rust IDE with `.aloft` LSP/autocomplete, embedded PTY terminal with `aloft` CLI on `PATH`, `Ctrl+P` fuzzy quick-open, live HMR integration, and multi-device preview simulator.
+- **23 Built-In `@extendedweb/*` Modules & Module SDK**:
+  - Extend Aloft in Java via `aloft-lib` (`AloftModule`, `@AloftExport`, `AloftModuleMiddleware`, `AloftClientAsset`, `AloftTransport`, `AloftEncryptedTransport`, `AloftPlatformBridge`, `AloftCapabilityPermission`) or distribute pure-`.aloft` packages with deterministic `aloft-lock.json` integrity hashes.
+  - Ships with **23 built-in first-party modules** covering RFC 6455 WebSockets, **JFlux 1.2.1 Encrypted API** (RSA-2048 & Post-Quantum ML-KEM-512/768/1024 + HKDF + AES-GCM), Intl/RTL bidi text, Encoding, Crypto, UUID v4/v5/v7, PDF, XML/XPath, Bitwise, CSV, Shell, OAuth PKCE, Offline queue, Camera, Bluetooth, App Links, Geolocation, Biometrics, Notifications/Clipboard/Share, Device/Lifecycle, Sandboxed FileSystem, SecureStorage, and DevTools.
+- **Native Rust, Android JNI & iOS Swift FFI**: Compiles `.aloft` UI and module calls directly into `#![forbid(unsafe_code)]` Rust (`aloft-runtime`), zero-Material Android (`AloftNativeActivity` + `AloftCapabilityDispatcher`), and iOS `.xcframework` (`@_cdecl("aloft_ios_invoke_capability")`).
+- **Production Database & HTTP Hardening**: Versioned `_aloft_migrations` (`aloft migrate [up|status|rollback]`), Jetty 12 Core + JDK 25 Virtual Threads, HTTP/2, TLS 1.3, per-IP rate limiting, configurable CORS preflight, and opt-in double-submit CSRF protection.
+- **A.IDE (`aide`)**: Native Rust IDE with `.aloft` & Java 25 LSP autocomplete (84 UI elements + all 23 `@extendedweb/*` modules), embedded PTY terminal, `Ctrl+P` fuzzy quick-open, multi-device live simulator, and a collapsible **DevTools & Capabilities Drawer** (LTR/RTL toggle, deep link simulator, hardware mock presets).
+
+---
+
+## Documentation
+
+Browse the complete **[Aloft Documentation Handbook](docs/README.md)** — structured progressively from beginner tutorials to advanced native & production architecture:
+
+| Track | Guides |
+| --- | --- |
+| **Start Here (Beginners)** | [01 — Getting Started](docs/01-getting-started.md) · [02 — First Full-Stack App Tutorial](docs/02-first-app-tutorial.md) · [03 — `.aloft` Language Guide](docs/03-language-guide.md) · [04 — Aloft OS UI & Theming](docs/04-ui-and-theming.md) |
+| **Full-Stack Engineering** | [05 — Models, ORM & Migrations](docs/05-models-database-migrations.md) · [06 — Routing, Auth & `/state`](docs/06-routing-auth-reactivity.md) · [07 — All 23 `@extendedweb/*` Modules](docs/07-builtin-modules.md) · [10 — Security & Production](docs/10-security-and-production.md) |
+| **Native, Mobile & SDK** | [08 — Rust Desktop, Android & iOS](docs/08-native-desktop-mobile.md) · [09 — Custom Modules SDK](docs/09-custom-modules-sdk.md) · [11 — A.IDE (`aide`) Guide](docs/11-aide-ide-guide.md) · [12 — CLI & `settings.json` Reference](docs/12-cli-and-config-reference.md) |
 
 ---
 
@@ -48,10 +62,10 @@ theme AppTheme {
 
 model User {
     id int
-    ::name string
-    required email string
+    *::name string
+    *email string
     (password) string
-    role string
+    role string = "member"
 }
 
 component AccountHeader {
@@ -104,7 +118,8 @@ component AccountHeader {
 | [`aloft-native-rs`](aloft-native-rs/) | Native Rust UI runtime and reactive DOM/style engine for desktop targets. |
 | [`aide`](aide/) | Native Rust **A.IDE** editor with LSP autocomplete, PTY shell, `Ctrl+P` quick-open, and live simulator. |
 | [`bin`](bin/) | Cross-platform `aloft` (`bin/aloft` & `bin/aloft.cmd`) CLI entrypoints. |
-| [`aloft-docs`](aloft-docs/) | Docusaurus documentation site. |
+| [`docs`](docs/README.md) | Complete beginner-to-advanced Aloft documentation handbook (12 guides). |
+| [`aloft-docs`](aloft-docs/) | Docusaurus documentation site scaffold. |
 | [`syntax-examples`](syntax-examples/) | Sample `.aloft` language snippets and grammar reference ([`Aloft.bnf`](Aloft.bnf)). |
 
 ---
@@ -162,7 +177,7 @@ aloft build --targets web,backend
 | --- | --- |
 | `aloft new <Name> [--out <dir>]` | Scaffold a full-stack `.aloft` project with `settings.json`, auth, static model vars, and theme. |
 | `aloft dev [--port 8181] [--config settings.json]` | Start the live file-watching dev server with HMR (`/__aloft/hmr`) and WebSockets (`/ws`). |
-| `aloft migrate [--config settings.json]` | Auto-migrate all compiled `model` schemas via JFlux. |
+| `aloft migrate [up\|status\|rollback] [--steps N] [--config settings.json]` | Versioned schema migrations, status inspection, and batch rollbacks via `_aloft_migrations`. |
 | `aloft build [--targets web,backend,desktop,android,ios,docker] [--package]` | Ahead-of-time compile project targets into `dist/`. |
 | `aloft module new --name @scope/pkg --type aloft\|java\|hybrid [--out <dir>]` | Scaffold a new `.aloft`, Java, or hybrid Aloft module. |
 | `aloft module list` | Inspect loaded modules and their capabilities in the current project. |

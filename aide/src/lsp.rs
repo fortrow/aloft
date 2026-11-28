@@ -198,6 +198,7 @@ fn read_jsonrpc(r: &mut BufReader<impl std::io::Read>) -> Option<serde_json::Val
 pub struct LanguageEngine {
     pub symbols: BTreeMap<String, SymbolLocation>,
     pub element_ids: Vec<String>,
+    pub live_capabilities: Vec<(String, String)>,
     pub popup: CompletionPopup,
     pub hover: Option<HoverInfo>,
     pub lsp_bridge: ExternalLspBridge,
@@ -208,12 +209,49 @@ impl LanguageEngine {
         let mut engine = Self {
             symbols: BTreeMap::new(),
             element_ids: Vec::new(),
+            live_capabilities: Vec::new(),
             popup: CompletionPopup::new(),
             hover: None,
             lsp_bridge: ExternalLspBridge::probe_and_connect(project_root),
         };
         engine.reindex_workspace(project_root);
         engine
+    }
+
+    /// Queries a running local `aloft dev` server (`GET /__aloft/capabilities`) to augment
+    /// autocomplete & hover with dynamically loaded project/community module capabilities.
+    pub fn refresh_live_capabilities(&mut self, port: u16) -> usize {
+        use std::io::Read;
+        use std::net::{SocketAddr, TcpStream};
+        use std::time::Duration;
+
+        let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+        let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(40)) else {
+            return 0;
+        };
+        let _ = stream.set_read_timeout(Some(Duration::from_millis(80)));
+        let _ = stream.set_write_timeout(Some(Duration::from_millis(60)));
+        let req = format!("GET /__aloft/capabilities HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+        if stream.write_all(req.as_bytes()).is_err() {
+            return 0;
+        }
+        let mut resp = String::new();
+        let _ = stream.read_to_string(&mut resp);
+        if let Some((_, body)) = resp.split_once("\r\n\r\n") {
+            if let Ok(json) = serde_json::from_str::<serde_json::Value>(body.trim()) {
+                if let Some(arr) = json.get("capabilities").and_then(|v| v.as_array()) {
+                    self.live_capabilities.clear();
+                    for item in arr {
+                        if let Some(id) = item.get("id").and_then(|v| v.as_str()) {
+                            let desc = item.get("description").and_then(|v| v.as_str()).unwrap_or("Aloft Capability");
+                            self.live_capabilities.push((id.to_string(), desc.to_string()));
+                        }
+                    }
+                    return self.live_capabilities.len();
+                }
+            }
+        }
+        0
     }
 
     pub fn server_status(&self) -> &str {
@@ -361,7 +399,24 @@ impl LanguageEngine {
     }
 
     pub fn hover_at(&self, tab: &EditorTab) -> Option<HoverInfo> {
+        // Check qualified `Module.method` hover first (e.g. Camera.capture, Crypto.mlKemKeyPair)
+        if let Some((owner, member)) = qualified_member_at_cursor(tab) {
+            if let Some((pkg, sig, doc)) = builtin_module_method_spec(&owner, &member) {
+                return Some(HoverInfo {
+                    title: format!("{owner}.{member}"),
+                    signature: format!("{sig}  ({pkg})"),
+                    docs: doc.to_string(),
+                });
+            }
+        }
         let word = word_at_cursor(tab)?;
+        if let Some(m) = find_builtin_module(&word) {
+            return Some(HoverInfo {
+                title: word,
+                signature: format!("module {} ({})", m.package, m.capability_id),
+                docs: m.summary.to_string(),
+            });
+        }
         if let Some((sig, docs)) = aloft_component_spec(&word) {
             return Some(HoverInfo {
                 title: word,
@@ -392,6 +447,22 @@ impl LanguageEngine {
     }
 
     fn aloft_completions(&self, tab: &EditorTab, before: &str, prefix: &str, out: &mut Vec<CompletionItem>) {
+        // 0. Built-in @extendedweb/* module dot-member completion (e.g. `Camera.`, `Intl.t`, `Bitwise.set`)
+        if let Some(owner) = dot_receiver_before_prefix(before, prefix) {
+            if let Some(module_spec) = find_builtin_module(&owner) {
+                for &(method, sig, snippet, doc) in module_spec.methods {
+                    out.push(CompletionItem {
+                        label: method.into(),
+                        insert_text: snippet.into(),
+                        detail: format!("{} — {}", sig, module_spec.package),
+                        documentation: doc.into(),
+                        kind: CompletionKind::Method,
+                    });
+                }
+                return;
+            }
+        }
+
         // 1. #elementId selector completion
         if prefix.starts_with('#') {
             for id in &self.element_ids {
@@ -471,7 +542,18 @@ impl LanguageEngine {
             });
         }
 
-        // 6. Workspace-defined components, models, themes, pages
+        // 5b. Built-in @extendedweb/* module classes (23 modules / 25 exported classes)
+        for m in BUILTIN_MODULES_CATALOG {
+            out.push(CompletionItem {
+                label: m.class_name.into(),
+                insert_text: m.class_name.into(),
+                detail: format!("{} (capability: {})", m.package, m.capability_id),
+                documentation: m.summary.into(),
+                kind: CompletionKind::Type,
+            });
+        }
+
+        // 6. Workspace-defined components, models, themes, pages, and aloft_modules/ packages
         for sym in self.symbols.values() {
             out.push(CompletionItem {
                 label: sym.name.clone(),
@@ -621,6 +703,405 @@ fn word_at_cursor(tab: &EditorTab) -> Option<String> {
     let w: String = chars[start..end].iter().collect();
     if w.is_empty() { None } else { Some(w) }
 }
+
+fn dot_receiver_before_prefix(before: &str, prefix: &str) -> Option<String> {
+    let base_len = before.len().checked_sub(prefix.len())?;
+    let head = &before[..base_len];
+    let head_no_dot = head.strip_suffix('.')?;
+    let owner: String = head_no_dot
+        .chars()
+        .rev()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect();
+    if owner.is_empty() { None } else { Some(owner) }
+}
+
+fn qualified_member_at_cursor(tab: &EditorTab) -> Option<(String, String)> {
+    let line = tab.lines.get(tab.cursor_line)?;
+    let chars: Vec<char> = line.chars().collect();
+    if chars.is_empty() {
+        return None;
+    }
+    let idx = tab.cursor_col.min(chars.len().saturating_sub(1));
+    let mut start = idx;
+    while start > 0 && (chars[start - 1].is_ascii_alphanumeric() || chars[start - 1] == '_') {
+        start -= 1;
+    }
+    let mut end = idx;
+    while end < chars.len() && (chars[end].is_ascii_alphanumeric() || chars[end] == '_') {
+        end += 1;
+    }
+    let member: String = chars[start..end].iter().collect();
+    if member.is_empty() || start == 0 || chars[start - 1] != '.' {
+        return None;
+    }
+    let mut o_start = start - 1;
+    while o_start > 0 && (chars[o_start - 1].is_ascii_alphanumeric() || chars[o_start - 1] == '_') {
+        o_start -= 1;
+    }
+    let owner: String = chars[o_start..start - 1].iter().collect();
+    if owner.is_empty() { None } else { Some((owner, member)) }
+}
+
+pub struct BuiltinModuleSpec {
+    pub class_name: &'static str,
+    pub package: &'static str,
+    pub capability_id: &'static str,
+    pub summary: &'static str,
+    pub methods: &'static [(&'static str, &'static str, &'static str, &'static str)],
+}
+
+pub fn find_builtin_module(class_name: &str) -> Option<&'static BuiltinModuleSpec> {
+    BUILTIN_MODULES_CATALOG.iter().find(|m| m.class_name == class_name)
+}
+
+fn builtin_module_method_spec(owner: &str, method: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    let m = find_builtin_module(owner)?;
+    m.methods
+        .iter()
+        .find(|(name, _, _, _)| *name == method)
+        .map(|(_, sig, _, doc)| (m.package, *sig, *doc))
+}
+
+pub const BUILTIN_MODULES_CATALOG: &[BuiltinModuleSpec] = &[
+    BuiltinModuleSpec {
+        class_name: "WebSockets",
+        package: "@extendedweb/websockets",
+        capability_id: "websockets",
+        summary: "Native RFC 6455 full-duplex WebSockets with topic pub/sub & auto-reconnect",
+        methods: &[
+            ("connect", "WebSockets.connect(url)", "connect(\"/ws\")", "Open a WebSocket connection with automatic reconnect"),
+            ("send", "WebSockets.send(event, payload)", "send(\"chat\", {})", "Send a JSON event frame over the active socket"),
+            ("subscribe", "WebSockets.subscribe(topic, handler)", "subscribe(\"room:1\", fn)", "Subscribe to a server push topic"),
+            ("unsubscribe", "WebSockets.unsubscribe(topic)", "unsubscribe(\"room:1\")", "Unsubscribe from a topic"),
+            ("broadcast", "WebSockets.broadcast(topic, payload)", "broadcast(\"room:1\", {})", "Broadcast an event to all subscribers"),
+            ("close", "WebSockets.close()", "close()", "Close the WebSocket connection cleanly"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "Camera",
+        package: "@extendedweb/camera",
+        capability_id: "camera",
+        summary: "Cross-platform camera capture, live stream preview, and QR/barcode scanning",
+        methods: &[
+            ("capture", "Camera.capture(options)", "capture({ quality: 0.9 })", "Capture a still photo from the active camera"),
+            ("listDevices", "Camera.listDevices()", "listDevices()", "List available front/back/USB camera devices"),
+            ("startStream", "Camera.startStream(options)", "startStream({ facing: \"environment\" })", "Start live camera frame streaming"),
+            ("stopStream", "Camera.stopStream()", "stopStream()", "Stop active camera stream"),
+            ("scanQr", "Camera.scanQr()", "scanQr()", "Scan a QR or barcode from the camera feed"),
+            ("isAvailable", "Camera.isAvailable()", "isAvailable()", "Check if camera hardware is available"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "Bluetooth",
+        package: "@extendedweb/bluetooth",
+        capability_id: "bluetooth",
+        summary: "Bluetooth Low Energy (BLE) device discovery, GATT connect, read, write & notify",
+        methods: &[
+            ("scan", "Bluetooth.scan(options)", "scan({ timeoutMs: 5000 })", "Scan nearby BLE peripherals"),
+            ("connect", "Bluetooth.connect(deviceId)", "connect(\"\")", "Connect to a discovered BLE GATT server"),
+            ("disconnect", "Bluetooth.disconnect(deviceId)", "disconnect(\"\")", "Disconnect from a BLE peripheral"),
+            ("readCharacteristic", "Bluetooth.readCharacteristic(deviceId, service, charUuid)", "readCharacteristic(\"\", \"\", \"\")", "Read a GATT characteristic value"),
+            ("writeCharacteristic", "Bluetooth.writeCharacteristic(deviceId, service, charUuid, data)", "writeCharacteristic(\"\", \"\", \"\", \"\")", "Write bytes to a GATT characteristic"),
+            ("isAvailable", "Bluetooth.isAvailable()", "isAvailable()", "Check BLE adapter availability"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "AppLinks",
+        package: "@extendedweb/applinks",
+        capability_id: "applinks",
+        summary: "Universal Links (iOS), Android App Links, custom URL schemes, and deep link routing",
+        methods: &[
+            ("openUrl", "AppLinks.openUrl(url)", "openUrl(\"https://\")", "Launch an external URL or deep link in the OS handler"),
+            ("parseUrl", "AppLinks.parseUrl(url)", "parseUrl(\"aloft://app/home\")", "Parse scheme, host, path, and query parameters from a URL"),
+            ("getInitialUrl", "AppLinks.getInitialUrl()", "getInitialUrl()", "Get the deep link URL that launched the app"),
+            ("buildLink", "AppLinks.buildLink(domain, path)", "buildLink(\"extendedweb.io\", \"/app\")", "Build a canonical Universal/App Link URL"),
+            ("onUrl", "AppLinks.onUrl(handler)", "onUrl(fn)", "Subscribe to incoming deep links while the app is open"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "Geolocation",
+        package: "@extendedweb/geolocation",
+        capability_id: "geolocation",
+        summary: "GPS & network geolocation, continuous watchPosition, and Haversine distance",
+        methods: &[
+            ("getCurrentPosition", "Geolocation.getCurrentPosition(options)", "getCurrentPosition({ highAccuracy: true })", "Fetch current latitude/longitude coordinates"),
+            ("watchPosition", "Geolocation.watchPosition(options)", "watchPosition({})", "Start continuous location tracking"),
+            ("clearWatch", "Geolocation.clearWatch(watchId)", "clearWatch(\"\")", "Stop an active location watch"),
+            ("distanceMeters", "Geolocation.distanceMeters(lat1, lon1, lat2, lon2)", "distanceMeters(0, 0, 0, 0)", "Compute Haversine distance in meters between two coordinates"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "Biometrics",
+        package: "@extendedweb/biometrics",
+        capability_id: "biometrics",
+        summary: "TouchID / FaceID / Android BiometricPrompt / WebAuthn local authentication",
+        methods: &[
+            ("isAvailable", "Biometrics.isAvailable()", "isAvailable()", "Check if platform biometric authentication is enrolled"),
+            ("authenticate", "Biometrics.authenticate(reason)", "authenticate(\"Verify your identity\")", "Prompt user for FaceID, TouchID, or fingerprint verification"),
+            ("biometryType", "Biometrics.biometryType()", "biometryType()", "Return enrolled biometry modality (face, fingerprint, none)"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "Notifications",
+        package: "@extendedweb/notifications",
+        capability_id: "notifications",
+        summary: "Local & push OS notifications across Web, Desktop, Android, and iOS",
+        methods: &[
+            ("requestPermission", "Notifications.requestPermission()", "requestPermission()", "Request notification permission from the OS/browser"),
+            ("show", "Notifications.show(title, body)", "show(\"Aloft\", \"Build succeeded\")", "Display an immediate OS notification"),
+            ("list", "Notifications.list()", "list()", "List active delivered notifications"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "Clipboard",
+        package: "@extendedweb/notifications",
+        capability_id: "clipboard",
+        summary: "Cross-platform clipboard read and write",
+        methods: &[
+            ("writeText", "Clipboard.writeText(text)", "writeText(\"\")", "Copy text to the system clipboard"),
+            ("readText", "Clipboard.readText()", "readText()", "Read text from the system clipboard"),
+            ("clear", "Clipboard.clear()", "clear()", "Clear the system clipboard"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "Share",
+        package: "@extendedweb/notifications",
+        capability_id: "share",
+        summary: "Native OS share sheet integration",
+        methods: &[
+            ("share", "Share.share(options)", "share({ title: \"\", text: \"\", url: \"\" })", "Invoke the native platform share sheet"),
+            ("canShare", "Share.canShare()", "canShare()", "Check if native sharing is supported on this platform"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "DevTools",
+        package: "@extendedweb/devtools",
+        capability_id: "devtools",
+        summary: "Runtime capability mock injector & state inspector for local development",
+        methods: &[
+            ("mock", "DevTools.mock(capability, action, response)", "mock(\"geolocation\", \"getCurrentPosition\", {})", "Inject a deterministic mock response for a hardware capability"),
+            ("clearMocks", "DevTools.clearMocks()", "clearMocks()", "Remove all active capability mocks"),
+            ("inspect", "DevTools.inspect()", "inspect()", "Inspect current runtime capabilities and mock overrides"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "Offline",
+        package: "@extendedweb/offline",
+        capability_id: "offline",
+        summary: "Network connectivity detection and durable offline mutation replay queue",
+        methods: &[
+            ("isOnline", "Offline.isOnline()", "isOnline()", "Check current network reachability"),
+            ("enqueue", "Offline.enqueue(action, payload)", "enqueue(\"sync\", {})", "Queue a mutation for automatic replay when back online"),
+            ("flush", "Offline.flush()", "flush()", "Replay all queued offline mutations"),
+            ("pendingCount", "Offline.pendingCount()", "pendingCount()", "Return count of pending queued offline operations"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "Device",
+        package: "@extendedweb/lifecycle",
+        capability_id: "lifecycle",
+        summary: "App foreground/background lifecycle events, device metadata, and haptic feedback",
+        methods: &[
+            ("info", "Device.info()", "info()", "Return OS, architecture, model, and app version metadata"),
+            ("haptic", "Device.haptic(style)", "haptic(\"medium\")", "Trigger tactile haptic feedback (light, medium, heavy, success)"),
+            ("state", "Device.state()", "state()", "Return current app lifecycle state (active, background)"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "FileSystem",
+        package: "@extendedweb/filesystem",
+        capability_id: "filesystem",
+        summary: "Path-traversal-safe sandboxed app filesystem and native file picker",
+        methods: &[
+            ("readText", "FileSystem.readText(path)", "readText(\"notes.txt\")", "Read a UTF-8 text file from the app sandbox"),
+            ("writeText", "FileSystem.writeText(path, content)", "writeText(\"notes.txt\", \"\")", "Write UTF-8 text to a file in the app sandbox"),
+            ("exists", "FileSystem.exists(path)", "exists(\"notes.txt\")", "Check if a sandboxed file or directory exists"),
+            ("delete", "FileSystem.delete(path)", "delete(\"notes.txt\")", "Delete a file in the app sandbox"),
+            ("listDir", "FileSystem.listDir(path)", "listDir(\".\")", "List entries inside a sandboxed directory"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "SecureStorage",
+        package: "@extendedweb/secure-storage",
+        capability_id: "secure-storage",
+        summary: "Zeroizing SecretText / Keychain / EncryptedSharedPreferences secret vault",
+        methods: &[
+            ("set", "SecureStorage.set(key, value)", "set(\"token\", \"\")", "Store a secret value securely (Keychain/Keystore/SecretText)"),
+            ("get", "SecureStorage.get(key)", "get(\"token\")", "Retrieve a stored secret value"),
+            ("remove", "SecureStorage.remove(key)", "remove(\"token\")", "Delete a stored secret"),
+            ("has", "SecureStorage.has(key)", "has(\"token\")", "Check whether a key exists in secure storage"),
+            ("clear", "SecureStorage.clear()", "clear()", "Wipe all entries from secure storage"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "OAuth",
+        package: "@extendedweb/oauth",
+        capability_id: "oauth",
+        summary: "OAuth 2.0 + PKCE (S256) authorization flows for web and native mobile",
+        methods: &[
+            ("createPkce", "OAuth.createPkce()", "createPkce()", "Generate a cryptographically random PKCE verifier and S256 challenge"),
+            ("buildAuthorizeUrl", "OAuth.buildAuthorizeUrl(options)", "buildAuthorizeUrl({})", "Build an OAuth 2.0 authorization URL with PKCE & state"),
+            ("authorize", "OAuth.authorize(options)", "authorize({})", "Launch an OAuth 2.0 PKCE login session"),
+            ("exchangeCode", "OAuth.exchangeCode(options)", "exchangeCode({})", "Exchange an authorization code + verifier for tokens"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "JFluxCrypto",
+        package: "@extendedweb/encrypted-api",
+        capability_id: "encrypted-api",
+        summary: "Standard JFlux 1.2.1 Encrypted API (RSA-2048 & Post-Quantum ML-KEM-512/768/1024 + HKDF + AES-GCM)",
+        methods: &[
+            ("handshake", "JFluxCrypto.handshake(options)", "handshake({ suite: \"ML-KEM-768\" })", "Establish an encrypted JFlux API session key"),
+            ("seal", "JFluxCrypto.seal(plaintext, aad)", "seal(\"\", \"\")", "Encrypt a payload with AES-256-GCM and AAD"),
+            ("open", "JFluxCrypto.open(envelope, aad)", "open({}, \"\")", "Decrypt and authenticate a JFlux encrypted envelope"),
+            ("request", "JFluxCrypto.request(path, payload)", "request(\"/api/secure\", {})", "Send an end-to-end encrypted JFlux API request"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "Intl",
+        package: "@extendedweb/intl",
+        capability_id: "intl",
+        summary: "Translations, interpolation, pluralization, RTL/LTR bidi isolation, and locale formatting",
+        methods: &[
+            ("t", "Intl.t(key, params)", "t(\"welcome\", { name: \"Aloft\" })", "Translate a catalog key with interpolation and pluralization"),
+            ("setLocale", "Intl.setLocale(locale)", "setLocale(\"ar\")", "Switch active BCP-47 locale and RTL/LTR direction"),
+            ("getLocale", "Intl.getLocale()", "getLocale()", "Get the currently active locale tag"),
+            ("isRtl", "Intl.isRtl(locale)", "isRtl(\"ar\")", "Return true if the locale uses right-to-left script"),
+            ("direction", "Intl.direction(locale)", "direction(\"ar\")", "Return \"rtl\" or \"ltr\" for a locale"),
+            ("wrapBidi", "Intl.wrapBidi(text, dir)", "wrapBidi(\"\", \"rtl\")", "Wrap text with Unicode FSI/RLI/LRI..PDI bidirectional isolates"),
+            ("formatNumber", "Intl.formatNumber(value, locale)", "formatNumber(1234.5, \"en-US\")", "Format a number according to locale conventions"),
+            ("formatCurrency", "Intl.formatCurrency(value, currency, locale)", "formatCurrency(49.99, \"USD\", \"en-US\")", "Format a currency amount for a locale"),
+            ("formatDate", "Intl.formatDate(epochMs, locale)", "formatDate(0, \"en-US\")", "Format a date/timestamp for a locale"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "Encoding",
+        package: "@extendedweb/encoding",
+        capability_id: "encoding",
+        summary: "Base64, Base64URL, Base58, Base32, Hex, URL, and HTML codecs",
+        methods: &[
+            ("base64Encode", "Encoding.base64Encode(value)", "base64Encode(\"\")", "Encode UTF-8 text or bytes to standard Base64"),
+            ("base64Decode", "Encoding.base64Decode(value)", "base64Decode(\"\")", "Decode Base64 back to UTF-8 text"),
+            ("base64UrlEncode", "Encoding.base64UrlEncode(value)", "base64UrlEncode(\"\")", "Encode to URL-safe unpadded Base64URL"),
+            ("base64UrlDecode", "Encoding.base64UrlDecode(value)", "base64UrlDecode(\"\")", "Decode URL-safe Base64URL"),
+            ("base58Encode", "Encoding.base58Encode(value)", "base58Encode(\"\")", "Encode using Bitcoin alphabet Base58"),
+            ("base58Decode", "Encoding.base58Decode(value)", "base58Decode(\"\")", "Decode Base58 string"),
+            ("base32Encode", "Encoding.base32Encode(value)", "base32Encode(\"\")", "Encode to RFC 4648 Base32"),
+            ("base32Decode", "Encoding.base32Decode(value)", "base32Decode(\"\")", "Decode RFC 4648 Base32"),
+            ("hexEncode", "Encoding.hexEncode(value)", "hexEncode(\"\")", "Encode UTF-8 text to lowercase hexadecimal"),
+            ("hexDecode", "Encoding.hexDecode(value)", "hexDecode(\"\")", "Decode hexadecimal to UTF-8 text"),
+            ("urlEncode", "Encoding.urlEncode(value)", "urlEncode(\"\")", "Percent-encode a URL component"),
+            ("urlDecode", "Encoding.urlDecode(value)", "urlDecode(\"\")", "Decode a percent-encoded URL component"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "Crypto",
+        package: "@extendedweb/crypto",
+        capability_id: "crypto",
+        summary: "JFlux 1.2.1 cryptography: SHA-2/SHA-3, HMAC, AES-GCM, RSA, Post-Quantum ML-KEM, PBKDF2/Argon2",
+        methods: &[
+            ("sha256", "Crypto.sha256(input)", "sha256(\"\")", "Compute SHA-256 hex digest"),
+            ("sha512", "Crypto.sha512(input)", "sha512(\"\")", "Compute SHA-512 hex digest"),
+            ("sha3_256", "Crypto.sha3_256(input)", "sha3_256(\"\")", "Compute SHA3-256 hex digest via JFlux"),
+            ("hmacSha256", "Crypto.hmacSha256(key, message)", "hmacSha256(\"\", \"\")", "Compute HMAC-SHA256 authentication tag"),
+            ("aesGcmEncrypt", "Crypto.aesGcmEncrypt(plaintext, keyBase64)", "aesGcmEncrypt(\"\", \"\")", "Encrypt using AES-256-GCM AEAD"),
+            ("aesGcmDecrypt", "Crypto.aesGcmDecrypt(ciphertext, keyBase64)", "aesGcmDecrypt(\"\", \"\")", "Decrypt and authenticate AES-256-GCM payload"),
+            ("mlKemKeyPair", "Crypto.mlKemKeyPair(level)", "mlKemKeyPair(\"ML-KEM-768\")", "Generate a Post-Quantum ML-KEM keypair via JFlux"),
+            ("randomBytes", "Crypto.randomBytes(length)", "randomBytes(32)", "Generate cryptographically secure random bytes"),
+            ("constantTimeEquals", "Crypto.constantTimeEquals(a, b)", "constantTimeEquals(\"\", \"\")", "Constant-time string/digest comparison"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "Uuid",
+        package: "@extendedweb/uuid",
+        capability_id: "uuid",
+        summary: "RFC 9562 UUID v4, v5 (SHA-1 namespace), time-ordered v7, and NanoID generators",
+        methods: &[
+            ("v4", "Uuid.v4()", "v4()", "Generate a cryptographically random UUID v4"),
+            ("v5", "Uuid.v5(namespaceUuid, name)", "v5(\"6ba7b810-9dad-11d1-80b4-00c04fd430c8\", \"aloft\")", "Generate a deterministic SHA-1 namespace UUID v5"),
+            ("v7", "Uuid.v7()", "v7()", "Generate a monotonically sortable Unix-ms UUID v7"),
+            ("isValid", "Uuid.isValid(value)", "isValid(\"\")", "Validate canonical UUID string syntax"),
+            ("nanoid", "Uuid.nanoid(size)", "nanoid(21)", "Generate a compact URL-safe NanoID"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "Pdf",
+        package: "@extendedweb/pdf",
+        capability_id: "pdf",
+        summary: "Zero-dependency PDF 1.4 document generation, metadata, and inspection",
+        methods: &[
+            ("fromText", "Pdf.fromText(title, body)", "fromText(\"Report\", \"Hello Aloft\")", "Generate a valid PDF document from plain text"),
+            ("create", "Pdf.create(options)", "create({ title: \"Doc\", pages: [] })", "Create a multi-page PDF document"),
+            ("inspect", "Pdf.inspect(pdfBase64)", "inspect(\"\")", "Inspect PDF version, page count, and metadata"),
+            ("extractText", "Pdf.extractText(pdfBase64)", "extractText(\"\")", "Extract readable text strings from a PDF"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "Xml",
+        package: "@extendedweb/xml",
+        capability_id: "xml",
+        summary: "XXE-hardened XML parser, serializer, and XPath query evaluator",
+        methods: &[
+            ("parse", "Xml.parse(xmlString)", "parse(\"<root/>\")", "Parse XML safely with DOCTYPE/XXE disabled"),
+            ("stringify", "Xml.stringify(node)", "stringify({})", "Serialize a structured XML node tree back to XML"),
+            ("xpath", "Xml.xpath(xmlString, expression)", "xpath(\"<root/>\", \"//item\")", "Evaluate an XPath expression against XML"),
+            ("escape", "Xml.escape(text)", "escape(\"\")", "Escape XML special characters (&, <, >, \", ')"),
+            ("isValid", "Xml.isValid(xmlString)", "isValid(\"\")", "Check whether an XML string is well-formed"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "Bitwise",
+        package: "@extendedweb/bitwise",
+        capability_id: "bitwise",
+        summary: "Functional 64-bit / 32-bit bitwise operators, bitmask flags, and bit-counting helpers",
+        methods: &[
+            ("and", "Bitwise.and(a, b)", "and(a, b)", "Bitwise AND (a & b)"),
+            ("or", "Bitwise.or(a, b)", "or(a, b)", "Bitwise OR (a | b)"),
+            ("xor", "Bitwise.xor(a, b)", "xor(a, b)", "Bitwise XOR (a ^ b)"),
+            ("not", "Bitwise.not(value)", "not(value)", "Bitwise NOT (~value)"),
+            ("shl", "Bitwise.shl(a, bits)", "shl(1, 4)", "Left shift (a << bits)"),
+            ("shr", "Bitwise.shr(a, bits)", "shr(value, 1)", "Arithmetic right shift (a >> bits)"),
+            ("ushr", "Bitwise.ushr(a, bits)", "ushr(value, 1)", "Unsigned logical right shift (a >>> bits)"),
+            ("setBit", "Bitwise.setBit(value, bit)", "setBit(flags, 0)", "Set bit at zero-based index"),
+            ("clearBit", "Bitwise.clearBit(value, bit)", "clearBit(flags, 0)", "Clear bit at zero-based index"),
+            ("toggleBit", "Bitwise.toggleBit(value, bit)", "toggleBit(flags, 0)", "Toggle bit at zero-based index"),
+            ("testBit", "Bitwise.testBit(value, bit)", "testBit(flags, 0)", "Test if bit at index is 1"),
+            ("hasFlag", "Bitwise.hasFlag(mask, flag)", "hasFlag(perms, 4)", "Test if all bits of flag are set in mask"),
+            ("popcount", "Bitwise.popcount(value)", "popcount(value)", "Count number of set 1-bits"),
+            ("toBinary", "Bitwise.toBinary(value)", "toBinary(value)", "Format integer as binary string"),
+            ("toHex", "Bitwise.toHex(value)", "toHex(value)", "Format integer as hexadecimal string"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "Csv",
+        package: "@extendedweb/csv",
+        capability_id: "csv",
+        summary: "RFC 4180 CSV parser & serializer backed by JFlux FastCSV",
+        methods: &[
+            ("parse", "Csv.parse(text)", "parse(\"a,b\\n1,2\")", "Parse CSV text into rows of columns"),
+            ("parseObjects", "Csv.parseObjects(text)", "parseObjects(\"name,age\\nAda,36\")", "Parse CSV with header row into array of objects"),
+            ("stringify", "Csv.stringify(rows)", "stringify([[\"a\", \"b\"]])", "Serialize 2D array into RFC 4180 CSV"),
+            ("stringifyObjects", "Csv.stringifyObjects(records)", "stringifyObjects([])", "Serialize array of objects with headers into CSV"),
+        ],
+    },
+    BuiltinModuleSpec {
+        class_name: "Shell",
+        package: "@extendedweb/shell",
+        capability_id: "shell",
+        summary: "Safe subprocess execution, PATH resolution, and environment access (no shell injection)",
+        methods: &[
+            ("exec", "Shell.exec(command, args)", "exec(\"git\", [\"status\"])", "Execute a binary directly with argument array"),
+            ("run", "Shell.run(commandLine)", "run(\"echo hello\")", "Run a command string and capture stdout/stderr/exitCode"),
+            ("which", "Shell.which(binary)", "which(\"rustc\")", "Locate an executable on the system PATH"),
+            ("env", "Shell.env(name)", "env(\"HOME\")", "Read an environment variable"),
+            ("cwd", "Shell.cwd()", "cwd()", "Return current working directory"),
+        ],
+    },
+];
 
 fn find_enclosing_component(tab: &EditorTab) -> Option<String> {
     let mut depth: i32 = 0;

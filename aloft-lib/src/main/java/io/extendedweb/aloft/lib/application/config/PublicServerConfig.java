@@ -1,6 +1,11 @@
 package io.extendedweb.aloft.lib.application.config;
 
+import org.json.simple.JSONArray;
 import org.json.simple.JSONObject;
+
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 public class PublicServerConfig {
 
@@ -18,6 +23,16 @@ public class PublicServerConfig {
     private final long maxBodyBytes;
     private final int maxUriLength;
     private final long idleTimeoutMs;
+    private final boolean corsEnabled;
+    private final Set<String> corsAllowedOrigins;
+    private final Set<String> corsAllowedMethods;
+    private final Set<String> corsAllowedHeaders;
+    private final boolean corsAllowCredentials;
+    private final long corsMaxAgeSeconds;
+    private final boolean csrfEnabled;
+    private final String csrfCookieName;
+    private final String csrfHeaderName;
+    private final Set<String> csrfExemptPaths;
 
     public PublicServerConfig(JSONObject json) {
         if (json == null) json = new JSONObject();
@@ -37,6 +52,20 @@ public class PublicServerConfig {
         this.maxBodyBytes = lng(json.get("max-body-bytes"), 4L * 1024L * 1024L);
         this.maxUriLength = integer(json.get("max-uri-length"), 4096);
         this.idleTimeoutMs = lng(json.get("idle-timeout-ms"), 30_000L);
+
+        JSONObject cors = obj(json.get("cors"));
+        this.corsAllowedOrigins = strSet(cors.get("allowed-origins"));
+        this.corsEnabled = bool(cors.get("enabled"), !this.corsAllowedOrigins.isEmpty());
+        this.corsAllowedMethods = strSet(cors.get("allowed-methods"));
+        this.corsAllowedHeaders = strSet(cors.get("allowed-headers"));
+        this.corsAllowCredentials = bool(cors.get("allow-credentials"), false);
+        this.corsMaxAgeSeconds = lng(cors.get("max-age-seconds"), 600L);
+
+        JSONObject csrf = obj(json.get("csrf"));
+        this.csrfEnabled = bool(csrf.get("enabled"), false);
+        this.csrfCookieName = str(csrf.get("cookie-name"), "aloft_csrf");
+        this.csrfHeaderName = str(csrf.get("header-name"), "X-Aloft-CSRF-Token");
+        this.csrfExemptPaths = strSet(csrf.get("exempt-paths"));
     }
 
     public String getPublicDomain() { return publicDomain; }
@@ -53,6 +82,27 @@ public class PublicServerConfig {
     public long getMaxBodyBytes() { return maxBodyBytes; }
     public int getMaxUriLength() { return maxUriLength; }
     public long getIdleTimeoutMs() { return idleTimeoutMs; }
+    public boolean isCorsEnabled() { return corsEnabled; }
+    public Set<String> getCorsAllowedOrigins() { return corsAllowedOrigins; }
+    public Set<String> getCorsAllowedMethods() { return corsAllowedMethods; }
+    public Set<String> getCorsAllowedHeaders() { return corsAllowedHeaders; }
+    public boolean isCorsAllowCredentials() { return corsAllowCredentials; }
+    public long getCorsMaxAgeSeconds() { return corsMaxAgeSeconds; }
+    public boolean isCsrfEnabled() { return csrfEnabled; }
+    public String getCsrfCookieName() { return csrfCookieName; }
+    public String getCsrfHeaderName() { return csrfHeaderName; }
+    public Set<String> getCsrfExemptPaths() { return csrfExemptPaths; }
+
+    private static Set<String> strSet(Object v) {
+        if (!(v instanceof JSONArray arr)) return Collections.emptySet();
+        Set<String> out = new LinkedHashSet<>();
+        for (Object item : arr) {
+            if (item != null && !String.valueOf(item).isBlank()) {
+                out.add(String.valueOf(item).trim());
+            }
+        }
+        return Collections.unmodifiableSet(out);
+    }
 
     private static JSONObject obj(Object v) {
         return v instanceof JSONObject o ? o : new JSONObject();

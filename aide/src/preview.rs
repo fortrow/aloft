@@ -25,7 +25,11 @@ pub struct LiveSimulator {
     pub available_routes: Vec<String>,
     pub scene: AloftScene,
     pub dark_preview: bool,
+    pub rtl_mode: bool,
     pub landscape: bool,
+    pub deep_link_input: String,
+    pub last_deep_link_status: String,
+    pub active_mocks: BTreeMap<String, String>,
     pub last_pixmap: Option<Pixmap>,
     pub last_vp_w: u32,
     pub last_vp_h: u32,
@@ -43,7 +47,11 @@ impl LiveSimulator {
             available_routes: vec!["/".into(), "/gallery".into(), "/login".into()],
             scene: AloftScene::new("A.IDE Live Simulator", theme, rpc),
             dark_preview: false,
+            rtl_mode: false,
             landscape: false,
+            deep_link_input: "aloft://app/gallery".into(),
+            last_deep_link_status: "Ready (enter aloft:// or https:// URL)".into(),
+            active_mocks: BTreeMap::new(),
             last_pixmap: None,
             last_vp_w: 0,
             last_vp_h: 0,
@@ -209,6 +217,130 @@ impl LiveSimulator {
         self.scene.ctx.theme.toggle_mode();
         self.scene.relayout();
         self.last_pixmap = None;
+    }
+
+    /// Toggles RTL / LTR direction (`@extendedweb/intl`) inside the live preview runtime.
+    pub fn toggle_rtl(&mut self) {
+        self.rtl_mode = !self.rtl_mode;
+        let dir = if self.rtl_mode { "rtl" } else { "ltr" };
+        let locale = if self.rtl_mode { "ar" } else { "en" };
+        self.scene.ctx.state.set("dir", serde_json::json!(dir));
+        self.scene.ctx.state.set("locale", serde_json::json!(locale));
+        let _ = self.scene.ctx.capabilities.invoke(
+            "intl",
+            "setLocale",
+            serde_json::json!({ "locale": locale, "direction": dir }),
+        );
+        self.scene.relayout();
+        self.last_pixmap = None;
+    }
+
+    /// Simulates an incoming Universal Link / Android App Link / custom `aloft://` deep link.
+    pub fn trigger_deep_link(&mut self, url: &str) -> String {
+        let trimmed = url.trim();
+        if trimmed.is_empty() {
+            self.last_deep_link_status = "Enter a valid URL (e.g. aloft://app/login)".into();
+            return self.last_deep_link_status.clone();
+        }
+        if let Some(resolved_route) = self.scene.ctx.handle_deep_link(trimmed) {
+            self.route = resolved_route.clone();
+            self.scene.navigate(&resolved_route);
+            self.last_pixmap = None;
+            self.last_deep_link_status = format!("Routed -> {resolved_route}");
+        } else {
+            self.last_deep_link_status = format!("Blocked or invalid URL: {trimmed}");
+        }
+        self.last_deep_link_status.clone()
+    }
+
+    /// Injects a hardware capability mock into the local preview runtime AND forwards it to
+    /// `POST /__aloft/devtools/mock` if a local `aloft dev` server is running.
+    pub fn apply_mock_preset(&mut self, preset: &str) -> String {
+        let (cap, action, summary, payload) = match preset {
+            "gps" => (
+                "geolocation",
+                "getCurrentPosition",
+                "GPS 37.7749, -122.4194",
+                serde_json::json!({ "latitude": 37.7749, "longitude": -122.4194, "accuracy": 5.0, "mock": true }),
+            ),
+            "camera" => (
+                "camera",
+                "capture",
+                "Camera mock-frame.jpg",
+                serde_json::json!({ "ok": true, "mimeType": "image/jpeg", "width": 1280, "height": 720, "mock": true }),
+            ),
+            "ble" => (
+                "bluetooth",
+                "scan",
+                "BLE Aloft-Sensor (-42dBm)",
+                serde_json::json!({ "devices": [{ "id": "AA:BB:CC:11:22:33", "name": "Aloft-Sensor-01", "rssi": -42 }], "mock": true }),
+            ),
+            "bio_pass" => (
+                "biometrics",
+                "authenticate",
+                "Biometrics PASS",
+                serde_json::json!({ "authenticated": true, "method": "faceid", "mock": true }),
+            ),
+            "bio_fail" => (
+                "biometrics",
+                "authenticate",
+                "Biometrics FAIL",
+                serde_json::json!({ "authenticated": false, "error": "User cancelled", "mock": true }),
+            ),
+            _ => return "Unknown mock preset".into(),
+        };
+
+        let payload_clone = payload.clone();
+        let cap_str = cap.to_string();
+        self.scene.ctx.capabilities.register(
+            cap,
+            format!("Mocked {cap} ({summary})"),
+            true,
+            std::rc::Rc::new(move |act, _params| {
+                if act == "isAvailable" {
+                    Ok(serde_json::json!({ "available": true, "capability": cap_str, "mock": true }))
+                } else {
+                    Ok(payload_clone.clone())
+                }
+            }),
+        );
+        self.active_mocks.insert(cap.to_string(), summary.to_string());
+        self.post_dev_mock(cap, action, &payload);
+        format!("Injected mock: {summary}")
+    }
+
+    pub fn clear_mocks(&mut self) {
+        self.active_mocks.clear();
+        self.scene.ctx.capabilities = aloft_runtime::AloftCapabilityRegistry::with_builtins();
+        self.post_dev_mock("*", "clear", &serde_json::json!({ "clear": true }));
+    }
+
+    pub fn capability_count(&self) -> usize {
+        self.scene.ctx.capabilities.list().len()
+    }
+
+    fn post_dev_mock(&self, capability: &str, action: &str, response: &serde_json::Value) {
+        use std::io::Write;
+        use std::net::{SocketAddr, TcpStream};
+        use std::time::Duration;
+
+        let addr: SocketAddr = "127.0.0.1:8181".parse().unwrap();
+        let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(25)) else {
+            return;
+        };
+        let _ = stream.set_write_timeout(Some(Duration::from_millis(50)));
+        let body = serde_json::json!({
+            "capability": capability,
+            "action": action,
+            "response": response,
+        })
+        .to_string();
+        let req = format!(
+            "POST /__aloft/devtools/mock HTTP/1.1\r\nHost: 127.0.0.1:8181\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        let _ = stream.write_all(req.as_bytes());
     }
 
     pub fn ensure_rendered(&mut self, width: u32, height: u32) -> &Pixmap {

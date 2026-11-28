@@ -2,17 +2,28 @@ package io.extendedweb.aloft.server.base.http.engine;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 /**
  * Security policy applied to every HTTP/HTTPS request and response handled by {@link AloftHttpServer}.
+ * Includes method allowlisting, path-traversal protection, body limits, rate limiting, security headers,
+ * configurable CORS (with automatic {@code OPTIONS} preflight handling), and opt-in double-submit CSRF protection.
  */
 public final class AloftSecurityPolicy {
 
     public static final Set<String> DEFAULT_ALLOWED_METHODS = Set.of(
             "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"
+    );
+
+    public static final Set<String> DEFAULT_CORS_HEADERS = Set.of(
+            "Content-Type", "Authorization", "X-Requested-With", "X-Aloft-CSRF-Token"
+    );
+
+    public static final Set<String> DEFAULT_CSRF_EXEMPT = Set.of(
+            "/health", "/__aloft/hmr"
     );
 
     private final Set<String> allowedMethods;
@@ -34,6 +45,21 @@ public final class AloftSecurityPolicy {
     private final String crossOriginOpenerPolicy;
     private final Map<String, String> extraHeaders;
 
+    // CORS configuration
+    private final boolean corsEnabled;
+    private final Set<String> corsAllowedOrigins;
+    private final Set<String> corsAllowedMethods;
+    private final Set<String> corsAllowedHeaders;
+    private final Set<String> corsExposedHeaders;
+    private final boolean corsAllowCredentials;
+    private final long corsMaxAgeSeconds;
+
+    // Double-submit cookie CSRF configuration
+    private final boolean csrfEnabled;
+    private final String csrfCookieName;
+    private final String csrfHeaderName;
+    private final Set<String> csrfExemptPaths;
+
     private AloftSecurityPolicy(Builder b) {
         this.allowedMethods = Set.copyOf(b.allowedMethods);
         this.maxUriLength = b.maxUriLength;
@@ -53,6 +79,17 @@ public final class AloftSecurityPolicy {
         this.contentSecurityPolicy = b.contentSecurityPolicy;
         this.crossOriginOpenerPolicy = b.crossOriginOpenerPolicy;
         this.extraHeaders = Collections.unmodifiableMap(new LinkedHashMap<>(b.extraHeaders));
+        this.corsEnabled = b.corsEnabled;
+        this.corsAllowedOrigins = Collections.unmodifiableSet(new LinkedHashSet<>(b.corsAllowedOrigins));
+        this.corsAllowedMethods = Collections.unmodifiableSet(new LinkedHashSet<>(b.corsAllowedMethods));
+        this.corsAllowedHeaders = Collections.unmodifiableSet(new LinkedHashSet<>(b.corsAllowedHeaders));
+        this.corsExposedHeaders = Collections.unmodifiableSet(new LinkedHashSet<>(b.corsExposedHeaders));
+        this.corsAllowCredentials = b.corsAllowCredentials;
+        this.corsMaxAgeSeconds = b.corsMaxAgeSeconds;
+        this.csrfEnabled = b.csrfEnabled;
+        this.csrfCookieName = b.csrfCookieName;
+        this.csrfHeaderName = b.csrfHeaderName;
+        this.csrfExemptPaths = Collections.unmodifiableSet(new LinkedHashSet<>(b.csrfExemptPaths));
     }
 
     public static AloftSecurityPolicy defaults() {
@@ -65,6 +102,35 @@ public final class AloftSecurityPolicy {
 
     public boolean isMethodAllowed(String method) {
         return method != null && allowedMethods.contains(method.toUpperCase(Locale.ROOT));
+    }
+
+    /**
+     * Resolves the {@code Access-Control-Allow-Origin} header value for {@code requestOrigin},
+     * or {@code null} if CORS is disabled or the origin is not allowlisted.
+     */
+    public String resolveCorsOrigin(String requestOrigin) {
+        if (!corsEnabled || requestOrigin == null || requestOrigin.isBlank()) return null;
+        String trimmed = requestOrigin.trim();
+        if (corsAllowedOrigins.contains("*")) {
+            return corsAllowCredentials ? trimmed : "*";
+        }
+        if (corsAllowedOrigins.contains(trimmed)) {
+            return trimmed;
+        }
+        return null;
+    }
+
+    public boolean isCsrfExempt(String path) {
+        if (path == null) return false;
+        for (String p : csrfExemptPaths) {
+            if (p.endsWith("*")) {
+                String prefix = p.substring(0, p.length() - 1);
+                if (path.startsWith(prefix)) return true;
+            } else if (p.equals(path)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -117,6 +183,19 @@ public final class AloftSecurityPolicy {
     public String getCrossOriginOpenerPolicy() { return crossOriginOpenerPolicy; }
     public Map<String, String> getExtraHeaders() { return extraHeaders; }
 
+    public boolean isCorsEnabled() { return corsEnabled; }
+    public Set<String> getCorsAllowedOrigins() { return corsAllowedOrigins; }
+    public Set<String> getCorsAllowedMethods() { return corsAllowedMethods; }
+    public Set<String> getCorsAllowedHeaders() { return corsAllowedHeaders; }
+    public Set<String> getCorsExposedHeaders() { return corsExposedHeaders; }
+    public boolean isCorsAllowCredentials() { return corsAllowCredentials; }
+    public long getCorsMaxAgeSeconds() { return corsMaxAgeSeconds; }
+
+    public boolean isCsrfEnabled() { return csrfEnabled; }
+    public String getCsrfCookieName() { return csrfCookieName; }
+    public String getCsrfHeaderName() { return csrfHeaderName; }
+    public Set<String> getCsrfExemptPaths() { return csrfExemptPaths; }
+
     public static final class Builder {
         private Set<String> allowedMethods = DEFAULT_ALLOWED_METHODS;
         private int maxUriLength = 4096;
@@ -136,6 +215,19 @@ public final class AloftSecurityPolicy {
         private String contentSecurityPolicy = "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'";
         private String crossOriginOpenerPolicy = "same-origin";
         private final Map<String, String> extraHeaders = new LinkedHashMap<>();
+
+        private boolean corsEnabled = false;
+        private Set<String> corsAllowedOrigins = Set.of();
+        private Set<String> corsAllowedMethods = DEFAULT_ALLOWED_METHODS;
+        private Set<String> corsAllowedHeaders = DEFAULT_CORS_HEADERS;
+        private Set<String> corsExposedHeaders = Set.of();
+        private boolean corsAllowCredentials = false;
+        private long corsMaxAgeSeconds = 600L;
+
+        private boolean csrfEnabled = false;
+        private String csrfCookieName = "aloft_csrf";
+        private String csrfHeaderName = "X-Aloft-CSRF-Token";
+        private Set<String> csrfExemptPaths = DEFAULT_CSRF_EXEMPT;
 
         public Builder allowedMethods(Set<String> methods) {
             this.allowedMethods = methods;
@@ -213,6 +305,47 @@ public final class AloftSecurityPolicy {
             if (name != null && !name.isBlank() && value != null) {
                 this.extraHeaders.put(name.trim(), value);
             }
+            return this;
+        }
+
+        public Builder cors(boolean enabled, Set<String> allowedOrigins) {
+            this.corsEnabled = enabled;
+            if (allowedOrigins != null) this.corsAllowedOrigins = allowedOrigins;
+            return this;
+        }
+
+        public Builder cors(
+                boolean enabled,
+                Set<String> allowedOrigins,
+                Set<String> allowedMethods,
+                Set<String> allowedHeaders,
+                boolean allowCredentials,
+                long maxAgeSeconds
+        ) {
+            this.corsEnabled = enabled;
+            if (allowedOrigins != null) this.corsAllowedOrigins = allowedOrigins;
+            if (allowedMethods != null && !allowedMethods.isEmpty()) this.corsAllowedMethods = allowedMethods;
+            if (allowedHeaders != null && !allowedHeaders.isEmpty()) this.corsAllowedHeaders = allowedHeaders;
+            this.corsAllowCredentials = allowCredentials;
+            this.corsMaxAgeSeconds = Math.max(0L, maxAgeSeconds);
+            return this;
+        }
+
+        public Builder corsExposedHeaders(Set<String> exposedHeaders) {
+            if (exposedHeaders != null) this.corsExposedHeaders = exposedHeaders;
+            return this;
+        }
+
+        public Builder csrf(boolean enabled) {
+            this.csrfEnabled = enabled;
+            return this;
+        }
+
+        public Builder csrf(boolean enabled, String cookieName, String headerName, Set<String> exemptPaths) {
+            this.csrfEnabled = enabled;
+            if (cookieName != null && !cookieName.isBlank()) this.csrfCookieName = cookieName.trim();
+            if (headerName != null && !headerName.isBlank()) this.csrfHeaderName = headerName.trim();
+            if (exemptPaths != null) this.csrfExemptPaths = exemptPaths;
             return this;
         }
 

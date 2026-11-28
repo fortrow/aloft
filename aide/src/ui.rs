@@ -32,6 +32,7 @@ pub enum FocusPane {
     Navigator,
     Simulator,
     QuickOpen,
+    DevToolsDeepLink,
 }
 
 #[derive(Debug, Clone)]
@@ -61,6 +62,11 @@ enum HitAction {
     SetSimMode(SimulatorMode),
     SimNavigate(String),
     ToggleSimTheme,
+    ToggleDevTools,
+    ToggleRtl,
+    TriggerDeepLink,
+    ApplyMockPreset(&'static str),
+    ClearMocks,
     RefreshDevices,
     SelectDevice(usize),
     Focus(FocusPane),
@@ -90,6 +96,7 @@ pub struct IdeApp {
     pub show_left: bool,
     pub show_right: bool,
     pub show_bottom: bool,
+    pub show_devtools: bool,
 
     pub quick_open_visible: bool,
     pub quick_open_query: String,
@@ -172,6 +179,7 @@ impl IdeApp {
             show_left: true,
             show_right: true,
             show_bottom: true,
+            show_devtools: false,
             quick_open_visible: false,
             quick_open_query: String::new(),
             quick_open_selected: 0,
@@ -1100,6 +1108,14 @@ impl IdeApp {
             mx += mw + 5.0;
         }
 
+        // DevTools drawer toggle pill
+        let dt_w = 56.0_f32;
+        let dt_r = Rect { x: r.x + r.w - 64.0 - dt_w - 5.0, y: r.y + 6.0, w: dt_w, h: 24.0 };
+        fill_round_rect(pm, dt_r, 6.0, if self.show_devtools { self.theme.accent_soft } else { self.theme.surface_elevated });
+        stroke_round_rect(pm, dt_r, 6.0, 1.0, if self.show_devtools { self.theme.accent } else { self.theme.border_subtle });
+        self.draw_text(pm, "Tools", dt_r.x + 11.0, dt_r.y + 4.5, 11.2, Weight::SEMIBOLD, false, if self.show_devtools { self.theme.accent } else { self.theme.text_secondary }, None);
+        self.hit_zones.push(HitZone { rect: dt_r, action: HitAction::ToggleDevTools });
+
         // Preview Light/Dark toggle
         let st_r = Rect { x: r.x + r.w - 64.0, y: r.y + 6.0, w: 26.0, h: 24.0 };
         fill_round_rect(pm, st_r, 6.0, self.theme.surface_elevated);
@@ -1135,10 +1151,18 @@ impl IdeApp {
             self.hit_zones.push(HitZone { rect: rr, action: HitAction::SimNavigate(rt) });
             rx += rw + 4.0;
         }
-        let full_url = format!("localhost:8080{}", self.simulator.route);
+        let dir_badge = if self.simulator.rtl_mode { " [RTL]" } else { "" };
+        let full_url = format!("localhost:8080{}{}", self.simulator.route, dir_badge);
         self.draw_text(pm, &full_url, rx + 8.0, url_r.y + 7.5, 11.2, Weight::NORMAL, true, self.theme.text_muted, Some((url_r.x + url_r.w - rx - 14.0).max(40.0)));
 
-        let frame_area = Rect { x: area.x, y: area.y + url_h + 10.0, w: area.w, h: (area.h - url_h - 10.0).max(160.0) };
+        let devtools_h = if self.show_devtools { 176.0_f32 } else { 0.0 };
+        let devtools_gap = if self.show_devtools { 8.0_f32 } else { 0.0 };
+        let frame_area = Rect {
+            x: area.x,
+            y: area.y + url_h + 10.0,
+            w: area.w,
+            h: (area.h - url_h - 10.0 - devtools_h - devtools_gap).max(150.0),
+        };
 
         match self.simulator.mode {
             SimulatorMode::WebDesktop => {
@@ -1200,6 +1224,105 @@ impl IdeApp {
             }
             SimulatorMode::DevicesPanel => {}
         }
+
+        if self.show_devtools {
+            let drawer = Rect {
+                x: area.x,
+                y: frame_area.y + frame_area.h + devtools_gap,
+                w: area.w,
+                h: devtools_h,
+            };
+            self.paint_devtools_drawer(pm, drawer);
+        }
+    }
+
+    fn paint_devtools_drawer(&mut self, pm: &mut Pixmap, r: Rect) {
+        fill_round_rect(pm, r, 8.0, self.theme.surface_elevated);
+        stroke_round_rect(pm, r, 8.0, 1.0, self.theme.border);
+
+        // Row 1: Header + RTL/LTR toggle + Clear Mocks
+        let cap_count = self.simulator.capability_count();
+        let hdr = format!("DevTools & Capabilities ({cap_count})");
+        self.draw_text(pm, &hdr, r.x + 10.0, r.y + 7.0, 11.6, Weight::BOLD, false, self.theme.text_primary, Some(r.w - 145.0));
+
+        let rtl_r = Rect { x: r.x + r.w - 134.0, y: r.y + 5.0, w: 62.0, h: 22.0 };
+        fill_round_rect(pm, rtl_r, 5.0, if self.simulator.rtl_mode { self.theme.accent } else { self.theme.editor_bg });
+        stroke_round_rect(pm, rtl_r, 5.0, 1.0, if self.simulator.rtl_mode { self.theme.accent } else { self.theme.border_subtle });
+        self.draw_text(
+            pm,
+            if self.simulator.rtl_mode { "RTL ON" } else { "LTR" },
+            rtl_r.x + 11.0,
+            rtl_r.y + 4.0,
+            10.8,
+            Weight::SEMIBOLD,
+            true,
+            if self.simulator.rtl_mode { Rgba::WHITE } else { self.theme.text_secondary },
+            None,
+        );
+        self.hit_zones.push(HitZone { rect: rtl_r, action: HitAction::ToggleRtl });
+
+        let clr_r = Rect { x: r.x + r.w - 66.0, y: r.y + 5.0, w: 58.0, h: 22.0 };
+        fill_round_rect(pm, clr_r, 5.0, self.theme.editor_bg);
+        stroke_round_rect(pm, clr_r, 5.0, 1.0, self.theme.border_subtle);
+        self.draw_text(pm, "Reset", clr_r.x + 12.0, clr_r.y + 4.0, 10.8, Weight::MEDIUM, false, self.theme.text_secondary, None);
+        self.hit_zones.push(HitZone { rect: clr_r, action: HitAction::ClearMocks });
+
+        // Row 2: Deep Link simulator input + Trigger button
+        let dl_y = r.y + 34.0;
+        let btn_w = 64.0_f32;
+        let inp_r = Rect { x: r.x + 10.0, y: dl_y, w: (r.w - 26.0 - btn_w).max(100.0), h: 26.0 };
+        fill_round_rect(pm, inp_r, 6.0, self.theme.editor_bg);
+        stroke_round_rect(pm, inp_r, 6.0, 1.0, if self.focus == FocusPane::DevToolsDeepLink { self.theme.accent } else { self.theme.border_subtle });
+        let dl_txt = if self.focus == FocusPane::DevToolsDeepLink {
+            format!("{}▏", self.simulator.deep_link_input)
+        } else {
+            self.simulator.deep_link_input.clone()
+        };
+        self.draw_text(pm, &dl_txt, inp_r.x + 8.0, inp_r.y + 5.0, 11.2, Weight::NORMAL, true, self.theme.text_primary, Some(inp_r.w - 14.0));
+        self.hit_zones.push(HitZone { rect: inp_r, action: HitAction::Focus(FocusPane::DevToolsDeepLink) });
+
+        let go_r = Rect { x: inp_r.x + inp_r.w + 6.0, y: dl_y, w: btn_w, h: 26.0 };
+        fill_round_rect(pm, go_r, 6.0, self.theme.accent);
+        self.draw_text(pm, "Link ↗", go_r.x + 11.0, go_r.y + 5.5, 11.0, Weight::SEMIBOLD, false, Rgba::WHITE, None);
+        self.hit_zones.push(HitZone { rect: go_r, action: HitAction::TriggerDeepLink });
+
+        // Row 3: Hardware mock presets
+        let mock_y = dl_y + 34.0;
+        self.draw_text(pm, "Mock Capabilities:", r.x + 10.0, mock_y, 10.6, Weight::SEMIBOLD, false, self.theme.text_muted, None);
+        let presets = [
+            ("gps", "geolocation", "GPS: SF"),
+            ("camera", "camera", "Camera"),
+            ("ble", "bluetooth", "BLE Scan"),
+            ("bio_pass", "biometrics", "Bio ✓"),
+            ("bio_fail", "biometrics", "Bio ✗"),
+        ];
+        let mut px = r.x + 10.0;
+        let py = mock_y + 18.0;
+        for (id, cap_key, label) in presets {
+            let pw = (label.len() as f32 * 6.8 + 16.0).max(52.0);
+            if px + pw > r.x + r.w - 8.0 {
+                break;
+            }
+            let pr = Rect { x: px, y: py, w: pw, h: 24.0 };
+            let is_active = self.simulator.active_mocks.contains_key(cap_key);
+            fill_round_rect(pm, pr, 5.0, if is_active { self.theme.accent_soft } else { self.theme.editor_bg });
+            stroke_round_rect(pm, pr, 5.0, 1.0, if is_active { self.theme.run_green } else { self.theme.border_subtle });
+            self.draw_text(pm, label, pr.x + 8.0, pr.y + 4.5, 10.8, Weight::SEMIBOLD, false, if is_active { self.theme.run_green } else { self.theme.text_secondary }, None);
+            self.hit_zones.push(HitZone { rect: pr, action: HitAction::ApplyMockPreset(id) });
+            px += pw + 5.0;
+        }
+
+        // Row 4: Active mocks & Deep link status readout
+        let status_y = py + 32.0;
+        let mocks_line = if self.simulator.active_mocks.is_empty() {
+            format!("Mocks: none  ·  {}", self.simulator.last_deep_link_status)
+        } else {
+            let vals: Vec<String> = self.simulator.active_mocks.values().cloned().collect();
+            format!("Active mocks: {}", vals.join(" | "))
+        };
+        self.draw_text(pm, &mocks_line, r.x + 10.0, status_y, 10.8, Weight::NORMAL, true, self.theme.info, Some(r.w - 20.0));
+        let dev_state = if self.simulator.dev_server_online { "Dev server: online (127.0.0.1:8181)" } else { "Local sandbox runtime (aloft-runtime)" };
+        self.draw_text(pm, dev_state, r.x + 10.0, status_y + 18.0, 10.4, Weight::NORMAL, false, self.theme.text_muted, Some(r.w - 20.0));
     }
 
     fn paint_devices_panel(&mut self, pm: &mut Pixmap, area: Rect) {
@@ -1368,6 +1491,30 @@ impl IdeApp {
             }
             HitAction::SimNavigate(rt) => self.simulator.navigate(&rt),
             HitAction::ToggleSimTheme => self.simulator.toggle_theme(),
+            HitAction::ToggleDevTools => {
+                self.show_devtools = !self.show_devtools;
+                self.simulator.invalidate();
+            }
+            HitAction::ToggleRtl => {
+                self.simulator.toggle_rtl();
+                self.devices.log(
+                    RunLogKind::Info,
+                    format!("[DevTools] Preview direction -> {}", if self.simulator.rtl_mode { "RTL (ar)" } else { "LTR (en)" }),
+                );
+            }
+            HitAction::TriggerDeepLink => {
+                let url = self.simulator.deep_link_input.clone();
+                let res = self.simulator.trigger_deep_link(&url);
+                self.devices.log(RunLogKind::Info, format!("[DeepLink] {url} -> {res}"));
+            }
+            HitAction::ApplyMockPreset(preset) => {
+                let msg = self.simulator.apply_mock_preset(preset);
+                self.devices.log(RunLogKind::Success, format!("[DevTools] {msg}"));
+            }
+            HitAction::ClearMocks => {
+                self.simulator.clear_mocks();
+                self.devices.log(RunLogKind::Info, "[DevTools] Cleared all mocked capabilities.");
+            }
             HitAction::RefreshDevices => self.devices.discover_targets(),
             HitAction::SelectDevice(i) => {
                 if i < self.devices.targets.len() {
@@ -1527,6 +1674,9 @@ impl IdeApp {
             FocusPane::AiInput => {
                 self.assistant.input.push_str(text);
             }
+            FocusPane::DevToolsDeepLink => {
+                self.simulator.deep_link_input.push_str(text);
+            }
             _ => {}
         }
     }
@@ -1562,6 +1712,11 @@ impl IdeApp {
                 let active = self.editor.active_tab().cloned();
                 self.assistant.submit_prompt(&prompt, active.as_ref(), &self.diagnostics);
             }
+            FocusPane::DevToolsDeepLink => {
+                let url = self.simulator.deep_link_input.clone();
+                let res = self.simulator.trigger_deep_link(&url);
+                self.devices.log(RunLogKind::Info, format!("[DeepLink] {url} -> {res}"));
+            }
             _ => {}
         }
     }
@@ -1586,6 +1741,9 @@ impl IdeApp {
             }
             FocusPane::AiInput => {
                 self.assistant.input.pop();
+            }
+            FocusPane::DevToolsDeepLink => {
+                self.simulator.deep_link_input.pop();
             }
             _ => {}
         }
